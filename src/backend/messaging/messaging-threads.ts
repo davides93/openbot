@@ -33,7 +33,7 @@ import {
   REPLY_CHARACTERS,
 } from "./messaging-prompt";
 import type { MessagingOperationFailed } from "./messaging-service";
-import { type MessagingLink, type MessagingPingInput, MessagingStore } from "./messaging-store";
+import { type MessagingLink, type MessagingPing, type MessagingPingInput, MessagingStore } from "./messaging-store";
 import { boundedHistory, parseMessagingOutboundTool, parseMessagingTool } from "./messaging-tools";
 import {
   type ContextEntry,
@@ -649,9 +649,9 @@ export class MessagingThreads {
     connectionId: string,
     platformChannelId: string,
     threadKey: string,
-    userId: string,
+    ping: MessagingPing,
   ) {
-    yield* Effect.try(() => this.store.deletePing(connectionId, platformChannelId, threadKey, userId)).pipe(
+    yield* Effect.try(() => this.store.deletePing(connectionId, platformChannelId, threadKey, ping)).pipe(
       Effect.catch((failure) =>
         Effect.sync(() =>
           logger.warn("A used ping was not deleted.", {
