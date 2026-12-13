@@ -29,6 +29,7 @@ import type { ApprovalAnswerOptions, PromptAnswerOptions } from "./features/conv
 import type { TurnStepLines } from "./features/conversation/turn-step-lines";
 import { useDynamicIsland } from "./features/dynamic-island/dynamic-island-context";
 import { useServers } from "./features/servers/servers-context";
+import { noteLateCardAnswer } from "./features/speech/speech-replies";
 import { cancelQueueEdit, type QueueEdit, queueWithEdit, reorderQueueEdit, steerQueueEdit } from "./queue-optimistic";
 import { queuedDeliveriesInOrder } from "./queue-reconciliation";
 import { isQuietSteerRefusal } from "./quiet-steer-refusal";
@@ -285,6 +286,7 @@ const Turns = createSimpleContext({
         ...current,
         [mark]: promptRequestKey(prompt.turnId, prompt.requestId) ?? undefined,
       }));
+      const forgetLateAnswer = noteLateCardAnswer({ serverId, agentId }, prompt.turnId);
       try {
         await turnsPort().agent.respondToPrompt({
           requestId: prompt.requestId,
@@ -297,6 +299,7 @@ const Turns = createSimpleContext({
         });
         return true;
       } catch (error) {
+        forgetLateAnswer();
         setSubmittedPromptRequests((current) => ({ ...current, [mark]: undefined }));
         analytics.track("agent_input_action", {
           kind: "prompt",
@@ -420,11 +423,14 @@ const Turns = createSimpleContext({
       if (event?.type !== "browser-takeover-requested" || String(event.request.requestId) !== String(requestId))
         return false;
       const serverId = activeServerId();
+      const forgetLateAnswer =
+        decision === "complete" ? noteLateCardAnswer({ serverId, agentId }, event.request.turnId) : () => {};
       try {
         await turnsPort().agent.respondToBrowserTakeover({ requestId: event.request.requestId, decision });
         setPendingPrompts((current) => ({ ...current, [key]: undefined }));
         return true;
       } catch (error) {
+        forgetLateAnswer();
         if (options?.onError) options.onError(error);
         else appendUiError(agentId, error, currentText().t("app.errorStatus.browserTakeover"), serverId);
         return false;
