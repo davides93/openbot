@@ -1268,10 +1268,11 @@ function streamedProjection(
     if (!before || !after || !sameBubbleContext(before, after)) return null;
     const replaced = entry.replacedIds.has(after.id);
     const previous = projectBubble(before, reader, replaced);
+    const next = projectBubble(after, reader, replaced);
     const position = entry.result.indexOf(previous);
-    if (position < 0) return null;
+    if (position < 0 || turnRowRole(previous) !== turnRowRole(next)) return null;
     const result = entry.result.slice();
-    result[position] = projectBubble(after, reader, replaced);
+    result[position] = next;
     rememberProjection({ ...entry, messages, result });
     return result;
   }
