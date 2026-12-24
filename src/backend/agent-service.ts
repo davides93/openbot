@@ -9061,6 +9061,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       );
   }
 
+  agentProcessExecutables(): string[] {
+    return this.#providers.agentProcessExecutables();
+  }
+
   waitForProviderStart(provider: AgentProvider): Effect.Effect<void> {
     return this.#providers.waitForProviderStart(provider);
   }
