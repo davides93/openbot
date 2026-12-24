@@ -871,7 +871,7 @@ export const messages = {
     "Muse Code bağlantısı başarısız oldu. Kayıtlı geçmişini kurtarmak için konuşmayı sürdürün.",
   "error.provider.museChatStopped": "Muse Code bu yanıt sırasında durdu. Mesajınızı yeniden gönderin.",
   "error.provider.museSessionInUse":
-    "Muse Code bu sohbeti önceki bir başlatmadan hâlâ açık tutuyor, bu yüzden şu anda devam ettiremiyor. Bir dakika bekleyip mesajını yeniden gönder. İşe yaramazsa OpenBot'tan çıkıp yeniden aç.",
+    "Muse Code bu sohbeti önceki bir başlatmadan hâlâ açık tutuyor, bu yüzden şu anda devam ettiremiyor. Bir dakika bekleyip mesajınızı yeniden gönderin. İşe yaramazsa bu agent'ın çalıştığı bilgisayarda OpenBot'u yeniden başlatın.",
   "error.provider.museUnknownSession": "Bilinmeyen Muse Code oturumu.",
   "error.provider.museInvalidToolResult": "Geçersiz OpenBot aracı sonucu.",
   "error.provider.museMcpRequired": "Muse Code oturum MCP sunucularını desteklemelidir.",

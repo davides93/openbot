@@ -874,7 +874,7 @@ export const messages = {
     "Verbinding met Muse Code is mislukt. Hervat het gesprek om de opgeslagen geschiedenis te herstellen.",
   "error.provider.museChatStopped": "Muse Code is tijdens dit antwoord gestopt. Stuur je bericht opnieuw.",
   "error.provider.museSessionInUse":
-    "Muse Code houdt deze chat nog open van een eerdere start en kan hem nu niet voortzetten. Wacht een minuut en stuur je bericht opnieuw. Helpt dat niet, sluit OpenBot dan af en open het opnieuw.",
+    "Muse Code houdt deze chat nog open van een eerdere start en kan hem nu niet voortzetten. Wacht een minuut en stuur je bericht opnieuw. Helpt dat niet, start OpenBot dan opnieuw op de computer waarop deze agent draait.",
   "error.provider.museUnknownSession": "Onbekende Muse Code-sessie.",
   "error.provider.museInvalidToolResult": "Ongeldig resultaat van een OpenBot-tool.",
   "error.provider.museMcpRequired": "Muse Code moet MCP-servers per sessie ondersteunen.",

@@ -870,7 +870,7 @@ export const messages = {
     "Koneksi Muse Code gagal. Lanjutkan percakapan untuk memulihkan riwayat yang tersimpan.",
   "error.provider.museChatStopped": "Muse Code berhenti saat menulis balasan ini. Kirim ulang pesan Anda.",
   "error.provider.museSessionInUse":
-    "Muse Code masih membuka obrolan ini dari proses sebelumnya, jadi belum bisa melanjutkannya sekarang. Tunggu satu menit, lalu kirim ulang pesan Anda. Jika tidak berhasil, tutup OpenBot lalu buka lagi.",
+    "Muse Code masih membuka obrolan ini dari proses sebelumnya, jadi belum bisa melanjutkannya sekarang. Tunggu satu menit, lalu kirim ulang pesan Anda. Jika tidak berhasil, mulai ulang OpenBot di komputer yang menjalankan agen ini.",
   "error.provider.museUnknownSession": "Sesi Muse Code tidak dikenal.",
   "error.provider.museInvalidToolResult": "Hasil alat OpenBot tidak valid.",
   "error.provider.museMcpRequired": "Muse Code harus mendukung server MCP sesi.",
