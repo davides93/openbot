@@ -972,11 +972,13 @@ async function run() {
             await runCauseEffect(mailbox.markTerminal(delivery.id, "completed", null));
           }
           assert.equal(prompts.length, messages.length, "A message has no request of its own.");
+          for (const { key } of messages) await until(() => phone.reactedTo(key.id), "the reaction to the message");
           return prompts;
         };
         const promptFor = async (chat: string, reply: WAMessage) => (await promptsFor(chat, [reply]))[0] ?? "";
         const teammatePost = (text: string) => `OpenBot, a post by your teammate Sales: ${text}`;
 
+        await runCauseEffect(messaging.setWhatsAppWorkingMessage(OWNER, false));
         const ownQuestion = "Shall I send the offer to the new lead?";
         await postAs(agents, sales.id, OWNER_JID, ownQuestion);
         const ownChat = await promptFor(OWNER_JID, message({ chat: OWNER_JID, fromMe: true, text: "Yes, send it." }));
@@ -1046,6 +1048,7 @@ async function run() {
         assert.equal(first.includes(teammatePost(fourth)), false, "The other reply was shown as the answer.");
         assert.ok(next.includes(teammatePost(fourth)), "An answer right after another reply lost the teammate's name.");
         await runCauseEffect(messaging.removeWhatsAppSender(OWNER, ASKED_LEAD));
+        await runCauseEffect(messaging.setWhatsAppWorkingMessage(OWNER, true));
         return { ownChat: "named", conversation: "named once", quotedReply: "named", otherQuote: "kept", files: asked };
       },
     );
