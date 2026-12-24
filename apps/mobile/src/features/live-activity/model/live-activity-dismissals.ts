@@ -108,14 +108,10 @@ export function withoutUnread(
 export function withNotifiedUnread(
   known: readonly LiveActivityUnread[],
   current: readonly LiveActivityUnread[],
-  notifications: readonly { serverId: string | null; agentId: string }[],
+  notified: ReadonlySet<string>,
 ): LiveActivityUnread[] {
-  const notified = withoutUnread(current, known).filter((entry) =>
-    notifications.some(
-      ({ serverId, agentId }) => agentId === entry.agentId && (serverId === null || serverId === entry.serverId),
-    ),
-  );
-  return [...known.filter((entry) => !notified.some((other) => sameUnreadAgent(other, entry))), ...notified];
+  const added = withoutUnread(current, known).filter((entry) => notified.has(entry.agentId));
+  return [...known.filter((entry) => !added.some((other) => sameUnreadAgent(other, entry))), ...added];
 }
 
 function sameUnreadAgent(left: LiveActivityUnread, right: LiveActivityUnread): boolean {

@@ -239,8 +239,8 @@ the preview from the task through `/v1/agent-tasks/read`. The web client notifie
 tells the phone. A host does not send the event of another side thread, and a client without the
 capability gets nothing, as before.
 
-The notification data has the thread of the event, not a task id, and the phone does not know the
-thread of an agent's own chat. So the app (`outside-target.ts`, used by `(app)/_layout.tsx`) opens
+The notification data has the thread of the event, not a task id, and a tap can come before the phone
+has the agent. So the app (`outside-target.ts`, used by `(app)/_layout.tsx`) opens
 the channel whose thread it is, or the side thread when the phone has read the agent's thread list.
 Else it opens the agent's chat at once and reads the thread list from the host
 (`agent-tasks-v1`); when the thread is a side thread, it opens on top of that chat. While the app is
@@ -288,7 +288,7 @@ questions, approvals, browser steps, failed turns and side threads do not use th
 
 The app uses the same rule, because each push starts a background refresh that could show the Live
 Update again. Before `use-live-activity.ts` shows a message view on Android, it reads the reply
-notifications that Android shows now. It keeps the unread replies of their agents in
+notifications of the main chats that Android shows now. It keeps the unread replies of their agents in
 `live-activity-dismissals.json` (`notifiedUnread`), so they stay off the Live Update after the user
 swipes the notification away or the app restarts. A new reply without a notification shows again.
 

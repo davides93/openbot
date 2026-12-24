@@ -43,6 +43,7 @@ import {
   usePushNotificationPreference,
 } from "@/features/settings/model/push-notifications";
 import type { LiveWorkspaceStore } from "@/features/workspace/model/live-workspace-store";
+import type { OutsideTarget } from "@/features/workspace/model/outside-target";
 import type { MobileAgent, MobileServer } from "@/features/workspace/model/workspace-types";
 import { isAndroid } from "@/shared/lib/platform";
 import { usePushEnvironment } from "@/shared/lib/push-environment";
@@ -446,7 +447,10 @@ export function useLiveActivity({
             const saved = savedDismissals();
             const current = unreadReplies();
             const known = stillDismissedUnread(saved.notifiedUnread, current);
-            const notifiedUnread = withNotifiedUnread(known, current, notifications);
+            const notified = agentsRef.current.filter((agent) =>
+              notifications.some((notification) => notifiesMainChat(notification, agent)),
+            );
+            const notifiedUnread = withNotifiedUnread(known, current, new Set(notified.map((agent) => agent.id)));
             if (JSON.stringify(notifiedUnread) !== JSON.stringify(saved.notifiedUnread)) {
               updateDismissals({ ...saved, notifiedUnread });
             }
@@ -937,6 +941,11 @@ export function useLiveActivity({
   }, [live, syncFor, enqueueRegistration, updateDismissals]);
 
   return applyTeamEvent;
+}
+
+function notifiesMainChat({ serverId, agentId, threadId }: OutsideTarget, agent: MobileAgent): boolean {
+  if (agentId !== agent.id || (serverId !== null && serverId !== agent.serverId)) return false;
+  return threadId === null || threadId === agent.threadId;
 }
 
 function unreadableProps(t: MobileTranslate): AgentLiveActivityProps {

@@ -612,6 +612,21 @@ try {
     state.unread.set(AGENT_B, 1);
     events.emit("event", reply(AGENT_B, "turn-card-2"));
     assert.deepEqual(await cardAfter(again + 1), { event: "end", urgent: true, view: null });
+
+    state.working.add(AGENT_A);
+    state.unread.delete(AGENT_B);
+    const routine = cards.length;
+    registerAndroidCard();
+    assert.equal((await cardAfter(routine)).view, "working Agent A");
+    state.working.delete(AGENT_A);
+    state.unread.set(AGENT_A, 2);
+    events.emit("event", {
+      type: "thread-turn-completed",
+      taskId: "task-routine",
+      routine: true,
+      turn: { ...sideReply(AGENT_A, "turn-card-3"), routineReport: { threadId: AGENT_A, taskId: null } },
+    });
+    assert.deepEqual(await cardAfter(routine + 1), { event: "end", urgent: true, view: null });
     return { ended };
   });
 

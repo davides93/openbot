@@ -164,7 +164,7 @@ export interface PushNotificationSubject {
   sideThread?: boolean;
 }
 
-export interface NotifiedReply {
+interface NotifiedReply {
   unreadCount: number;
   firstUnreadMessageId: string | null;
 }
@@ -462,7 +462,7 @@ export class PushNotificationService {
         stored.platform === "android" &&
         event.type === "turn-completed" &&
         event.status === "completed" &&
-        agents.some((agent) => agent.id === subject.agentId && agent.threadId === event.threadId)
+        agents.some((agent) => agent.id === subject.agentId && agent.threadId === fixed.threadId)
           ? subject.agentId
           : null;
       if (cardAgentId !== null) registration.replies.sending.push(cardAgentId);
