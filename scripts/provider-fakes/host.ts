@@ -132,6 +132,7 @@ export interface ThreadStartParams {
   model?: string;
   effort?: string;
   runtimeWorkspaceRoots?: string[];
+  dynamicTools?: readonly object[];
   developerInstructions?: string;
   memoryContext?: MemoryContext;
 }

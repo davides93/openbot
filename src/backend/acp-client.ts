@@ -2859,7 +2859,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           dynamicTools,
           () => threadRef?.activeTurn?.id ?? null,
           (call, signal, detachAfterMs, subagent) => this.#callDynamicTool(call, signal, detachAfterMs, subagent),
-          this.#flavor.mcpServersPerDirectory ? cwd : undefined,
+          this.#flavor.mcpServersPerDirectory && !this.#sessionProcesses ? cwd : undefined,
           !this.#flavor.ignoresMcpProgress,
           listsEachOpen,
         )
@@ -2923,7 +2923,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
               relayedServers = { own: ownMcpServerNames, byName: relayed.byName };
             }
             given = this.#withMcpReconnects(given, usable, ownMcpServerNames);
-            if (!sessionTransport) given = this.#holdDirectoryMcpServers(cwd, agentId, given);
+            if (!sessionTransport || this.#sessionProcesses) given = this.#holdDirectoryMcpServers(cwd, agentId, given);
             let mcpServers = refusedBefore ? [] : [...given, ...mcp.servers];
             const trustFolder = this.#flavor.trustFolder;
             if (trustFolder) {
@@ -7002,6 +7002,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     if (method.replace(/^_/, "") !== OPENCODE_CHILD_UPDATE_METHOD || !this.#flavor.childSessionUpdates) return;
     const thread = isString(params.rootSessionId) ? this.#threads.get(params.rootSessionId) : undefined;
     const turn = thread?.activeTurn ?? null;
+    if (isString(params.childSessionId)) thread?.mcp.linkChildSession(params.childSessionId);
     if (thread && turn) {
       turn.lastActivityAt = Date.now();
       this.#subagentThreads.set(turn.id, thread.id);

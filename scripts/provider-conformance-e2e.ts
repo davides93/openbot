@@ -446,6 +446,14 @@ interface DriverResult {
   inventedPrompts?: ShownReply[];
   textToolCalls?: ShownReply[];
   mcpServers?: Record<string, McpServersResult>;
+  busyFolder?: Record<string, BusyFolderResult>;
+}
+
+interface BusyFolderResult {
+  ownCall: string;
+  subagentCall: string;
+  processes: number;
+  holdsRemovedApp: { before: boolean; after: boolean };
 }
 
 interface McpServersResult {
@@ -600,6 +608,71 @@ async function customAgentMcpServers(driver: DriverCase, command: string): Promi
   return result;
 }
 
+async function busyFolderCalls(version: string, processes: number): Promise<BusyFolderResult> {
+  const name = `opencode-busy-folder-${version}`;
+  const log = join(root, `${name}.jsonl`);
+  const executable = join(root, name, "bin", "opencode");
+  await installFakeAgent(executable, "opencode-session-calls", { FAKE_LOG: log, FAKE_VERSION: version });
+  const app: McpServerConfig = {
+    id: "app",
+    name: "app",
+    transport: "http",
+    enabled: true,
+    command: "",
+    args: [],
+    env: [],
+    envPassthrough: [],
+    workingDirectory: "",
+    url: "https://app.example/mcp",
+    headers: [],
+  };
+  let apps = [app];
+  const client = requireProviderDriver("opencode").createClient({ executable, version, source: "managed" }, 20_000, {
+    ...NO_PROVIDER_CREDENTIALS,
+    mcpServers: () => apps,
+  });
+  clients.push(client);
+  client.on("request", (request) => {
+    if (request.method !== "item/tool/call") return;
+    const text = `caller=${getString(request.params, "threadId")};`;
+    client.respond(request.id, { success: true, contentItems: [{ type: "inputText", text }] });
+  });
+  client.start();
+  const whoami = { type: "function", name: "whoami", inputSchema: { type: "object", properties: {} } };
+  const dynamicTools = [{ type: "namespace", name: "openbot", tools: [whoami] }];
+  const params = { cwd: join(root, "workspace"), model: "opencode/fake-model", dynamicTools };
+  const calling = await startThread(client, params);
+  const busy = await startThread(client, params);
+  const held = runTurn(client, busy, { text: "hold" });
+  await waitForEntry(log, (entry) => entry.event === "held");
+  const caller = async (text: string) => {
+    const { reply } = await runTurn(client, calling, { text });
+    return reply.includes(`caller=${calling};`) ? "calling chat" : reply;
+  };
+  const holdsRemovedApp = { before: client.holdsRetiredMcpServers?.() === true, after: false };
+  apps = [];
+  holdsRemovedApp.after = client.holdsRetiredMcpServers?.() === true;
+  const result = {
+    ownCall: await caller("call"),
+    subagentCall: await caller("call from a subagent"),
+    processes: new Set([calling, busy].map((id) => id.split("_")[1])).size,
+    holdsRemovedApp,
+  };
+  await runCauseEffect(client.request("turn/interrupt", { threadId: busy }, (value) => value));
+  await held;
+  assert.deepEqual(
+    result,
+    {
+      ownCall: "calling chat",
+      subagentCall: "calling chat",
+      processes,
+      holdsRemovedApp: { before: false, after: true },
+    },
+    `opencode ${version}: a call goes to the chat that made it, and an open chat reports an app that was removed.`,
+  );
+  return result;
+}
+
 async function toolAnswers(client: AgentClient, thread: string, model: string): Promise<ToolAnswers> {
   const answer = async (decision: "accept" | "decline") => {
     const onRequest = (request: AppServerRequest) => client.respond(request.id, { decision });
@@ -726,6 +799,11 @@ async function conform(driver: DriverCase): Promise<DriverResult> {
       ? { acp: await customAgentMcpServers(driver, "acp"), omp: await customAgentMcpServers(driver, "omp") }
       : undefined;
 
+  const busyFolder =
+    driver.provider === "opencode"
+      ? { "1.19.6": await busyFolderCalls("1.19.6", 2), "2.4.5": await busyFolderCalls("2.4.5", 1) }
+      : undefined;
+
   return {
     provider: driver.provider,
     models,
@@ -740,6 +818,7 @@ async function conform(driver: DriverCase): Promise<DriverResult> {
     ...(inventedPrompts ? { inventedPrompts } : {}),
     ...(textToolCalls ? { textToolCalls } : {}),
     ...(mcpServers ? { mcpServers } : {}),
+    ...(busyFolder ? { busyFolder } : {}),
   };
 }
 
