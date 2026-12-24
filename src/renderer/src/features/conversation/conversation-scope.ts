@@ -173,18 +173,18 @@ function onlySentCopy(rows: readonly AgentMessage[], send: PendingSend): AgentMe
 }
 
 function newRowsAtEnd(
-  rows: readonly AgentMessage[],
+  shownRows: readonly AgentMessage[],
   drawnBefore: ReadonlyMap<VirtualItem["key"], number>,
   rowKeys: ReadonlyMap<string, string>,
 ): readonly AgentMessage[] {
-  const placedFiles = answersAbovePlacedFiles(rows.slice(-NEW_ROWS_LIMIT));
+  const placedFiles = answersAbovePlacedFiles(shownRows);
+  const rows = placedFiles.size === 0 ? shownRows : shownRows.filter((row) => !placedFiles.has(row.id));
   for (let index = rows.length - 1; index >= Math.max(0, rows.length - NEW_ROWS_LIMIT); index -= 1) {
     const row = rows[index];
     if (!row) return [];
-    if (placedFiles.has(row.id)) continue;
     const previousKey = rowKeys.get(row.id);
     if (drawnBefore.has(row.id) || (previousKey !== undefined && drawnBefore.has(previousKey)))
-      return rows.slice(index + 1).filter((added) => !placedFiles.has(added.id));
+      return rows.slice(index + 1);
   }
   return [];
 }
