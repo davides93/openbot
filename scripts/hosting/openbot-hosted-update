@@ -145,11 +145,9 @@ repair_packages() {
     return 1
   fi
   echo "A package that OpenBot needs is missing. Installing it again."
+  touch "$PACKAGE_REPAIR_STAMP"
   install_packages "$list"
-  if installable_package_missing "$list"; then
-    touch "$PACKAGE_REPAIR_STAMP"
-    return 1
-  fi
+  if installable_package_missing "$list"; then return 1; fi
   rm -f "$PACKAGE_REPAIR_STAMP"
 }
 
