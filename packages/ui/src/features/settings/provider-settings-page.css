@@ -14,6 +14,18 @@
   gap: var(--openbot-space-2);
 }
 
+.provider-settings-default-model .ui-item-actions {
+  flex-shrink: 0;
+}
+
+.provider-settings-default-model .provider-model-trigger {
+  max-width: 296px;
+}
+
+.provider-settings-default-model .provider-model-trigger .provider-model-trigger-effort {
+  display: flex;
+}
+
 .provider-settings-logo-off {
   opacity: 0.44;
 }
@@ -24,19 +36,6 @@
 
 .provider-settings-stack .ui-item-description.provider-settings-error {
   color: var(--openbot-danger-text);
-}
-
-.provider-settings-accounts .ui-settings-section-header {
-  flex-wrap: wrap;
-}
-
-.provider-settings-accounts .ui-settings-section-copy {
-  flex: 1 1 12rem;
-}
-
-.provider-settings-accounts .ui-settings-section-actions {
-  flex: 0 1 auto;
-  flex-wrap: wrap;
 }
 
 .provider-settings-account.ui-item {
