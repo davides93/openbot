@@ -467,11 +467,12 @@ type CardViews = Record<
 const report: {
   cases: Record<string, CaseResult>;
   cards: Record<string, CardViews>;
+  fileOrder: Record<string, Record<"phone" | "desktopNatural" | "desktopClassic", string[]>>;
   afterRestart: { importedTurns: number; shown: string[] } | null;
   passed: boolean;
   failures: string[];
   error?: string;
-} = { cases: {}, cards: {}, afterRestart: null, passed: false, failures: [] };
+} = { cases: {}, cards: {}, fileOrder: {}, afterRestart: null, passed: false, failures: [] };
 
 const unused = () => Effect.die(new Error("Not used by this check."));
 const browser: AgentBrowserHost = {
@@ -729,6 +730,81 @@ try {
   );
   if (updates.thinking.length > 0)
     report.failures.push(`the thinking group also shows ${JSON.stringify(updates.thinking)}.`);
+  const answerIndex = (messages: readonly ConversationMessage[]) => messages.findLastIndex(isAnswer);
+  const withFilesBeforeAnswer = (messages: readonly ConversationMessage[]): ConversationMessage[] => {
+    const at = answerIndex(messages);
+    const answer = messages[at];
+    if (!answer) throw new Error("The turn needs an answer.");
+    const files = (name: string, age: number): ConversationMessage => ({
+      id: name,
+      turnId: answer.turnId,
+      author: "assistant",
+      source: "assistant",
+      text: "",
+      createdAt: new Date(Date.parse(answer.createdAt) - age).toISOString(),
+      status: "completed",
+      itemType: "agent_attachment",
+      attachments: [
+        {
+          id: name,
+          name: `${name}.txt`,
+          mimeType: "text/plain",
+          size: 1,
+          kind: "file",
+          previewKind: "none",
+          previewUrl: null,
+        },
+      ],
+    });
+    return [...messages.slice(0, at), files("first-files", 2), files("second-files", 1), ...messages.slice(at)];
+  };
+  const fileOrder = (messages: ConversationMessage[], answerId: string | undefined) => {
+    const label = (id: string) => (id === answerId ? "answer" : id);
+    const shown = (rows: readonly { id: string }[]) =>
+      rows.flatMap(({ id }) => (id === answerId || id.endsWith("-files") || id === "steer" ? [label(id)] : []));
+    const rows = toAgentMessages(messages);
+    return {
+      phone: shown(projectChatMessages(messages)),
+      desktopNatural: shown(naturalThreadRows(rows, "claude", () => false)),
+      desktopClassic: shown(classicThreadRows(rows, "claude")),
+    };
+  };
+  const expectFileOrder = (label: string, messages: ConversationMessage[], order: readonly string[]) => {
+    const answerId = messages[answerIndex(messages)]?.id;
+    const clients = fileOrder(messages, answerId);
+    report.fileOrder[label] = clients;
+    for (const [client, shown] of Object.entries(clients))
+      if (JSON.stringify(shown) !== JSON.stringify(order))
+        report.failures.push(
+          `${label}: the ${client} chat shows ${JSON.stringify(shown)}, not ${JSON.stringify(order)}.`,
+        );
+  };
+  const filesTurn = withFilesBeforeAnswer(
+    database
+      .readConversationPage(agent.id, threadId, { type: "latest" }, 200)
+      .messages.filter((message, _, all) => message.turnId === all[answerIndex(all)]?.turnId),
+  );
+  const filesAnswerAt = answerIndex(filesTurn);
+  expectFileOrder("files before the answer", filesTurn, ["answer", "first-files", "second-files"]);
+  expectFileOrder("files with no answer yet", filesTurn.slice(0, filesAnswerAt), ["first-files", "second-files"]);
+  const filesAnswer = filesTurn[filesAnswerAt];
+  if (filesAnswer) {
+    const steer: ConversationMessage = {
+      id: "steer",
+      turnId: filesAnswer.turnId,
+      author: "user",
+      source: "user",
+      text: "Also check the second file.",
+      createdAt: filesAnswer.createdAt,
+      status: "completed",
+      steered: true,
+    };
+    expectFileOrder(
+      "a user message between the files and the answer",
+      [...filesTurn.slice(0, filesAnswerAt), steer, ...filesTurn.slice(filesAnswerAt)],
+      ["first-files", "second-files", "steer", "answer"],
+    );
+  }
   const cardTurn = () => {
     const page = database.readConversationPage(agent.id, threadId, { type: "latest" }, 200).messages;
     return page.slice(page.findLastIndex((message) => message.author === "user" && message.text === TWO_CARDS));

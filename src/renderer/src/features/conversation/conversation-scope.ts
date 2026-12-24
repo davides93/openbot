@@ -42,6 +42,7 @@ import {
   type ChatLengthHold,
   createChatLengthHold,
 } from "@openbot/ui/features/conversation/chat-length-hold";
+import { answersAbovePlacedFiles } from "@openbot/ui/features/conversation/file-rows";
 import type { AgentThreadVoice, AgentThreadVoiceCall } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
@@ -175,12 +176,14 @@ function newRowsAtEnd(
   drawnBefore: ReadonlyMap<VirtualItem["key"], number>,
   rowKeys: ReadonlyMap<string, string>,
 ): readonly AgentMessage[] {
+  const placedFiles = answersAbovePlacedFiles(rows.slice(-NEW_ROWS_LIMIT));
   for (let index = rows.length - 1; index >= Math.max(0, rows.length - NEW_ROWS_LIMIT); index -= 1) {
     const row = rows[index];
     if (!row) return [];
+    if (placedFiles.has(row.id)) continue;
     const previousKey = rowKeys.get(row.id);
     if (drawnBefore.has(row.id) || (previousKey !== undefined && drawnBefore.has(previousKey)))
-      return rows.slice(index + 1);
+      return rows.slice(index + 1).filter((added) => !placedFiles.has(added.id));
   }
   return [];
 }

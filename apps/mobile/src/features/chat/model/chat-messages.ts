@@ -74,6 +74,7 @@ import {
   usageReadingEvent,
 } from "@openbot/contracts/ipc";
 import { OUTLOOK_MCP_PLUGINS } from "@openbot/contracts/outlook-mcp";
+import { answersAboveOlderFiles, filesBelowAnswers, type TurnFileRow } from "@openbot/contracts/turn-file-rows";
 import type { ConversationUiBlock } from "@openbot/contracts/ui-blocks";
 import { readFeedbackCardText } from "@openbot/i18n/feedback-card";
 import type { MobileTextKey } from "@openbot/i18n/mobile";
@@ -309,8 +310,31 @@ export function presentChatMessages(
   return result;
 }
 
+function turnRowRole(row: ChatRow): TurnFileRow["role"] {
+  if (row.kind === "question" || row.kind === "routine") return "boundary";
+  if (row.kind === "exchange") return row.exchange.direction === "incoming" ? "boundary" : "other";
+  if (row.kind !== "message") return "other";
+  if (row.author === "user") return "boundary";
+  if (row.progress || row.visual || row.imageGeneration || row.videoGeneration) return "other";
+  if (row.body.trim()) return "answer";
+  return row.attachments?.length ? "files" : "other";
+}
+
+function readTurnRow(row: ChatRow): TurnFileRow {
+  return {
+    role: turnRowRole(row),
+    turnId: "turnId" in row ? row.turnId : undefined,
+    createdAt: "createdAt" in row ? row.createdAt : undefined,
+  };
+}
+
+export function answersAbovePlacedFiles<Row extends ChatRow>(rows: readonly Row[]): ReadonlyMap<string, Row> {
+  return answersAboveOlderFiles(rows, readTurnRow);
+}
+
 function afterBaseline(messages: readonly ChatMessage[], baseline: ReadonlySet<string>): number {
-  const last = messages.findLastIndex((message) => baseline.has(message.id));
+  const placedFiles = answersAbovePlacedFiles(messages);
+  const last = messages.findLastIndex((message) => baseline.has(message.id) && !placedFiles.has(message.id));
   return last + 1 < messages.length ? last + 1 : -1;
 }
 
@@ -1073,7 +1097,10 @@ export function projectChatMessages(
     const kept = row?.kind === "thinking" ? keptRows.get(row) : undefined;
     if (kept) result[index] = kept;
   }
-  const projected = progressUpdates ? withStepsAfterUpdates(result, thinkingByTurn) : result;
+  const projected = filesBelowAnswers(
+    progressUpdates ? withStepsAfterUpdates(result, thinkingByTurn) : result,
+    readTurnRow,
+  );
   rememberProjection({ messages, readerKey: reader.key, progressUpdates, replacedIds, result: projected });
   return projected;
 }
