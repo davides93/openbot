@@ -283,8 +283,9 @@ session closes, when the member loses access, and when the Worker answers `410` 
 or a Firebase token that no longer reaches the app. The phone thus keeps a removal that did not reach
 the host until the host gets it or leaves the server list. Each update can start a background refresh
 of the app, which registers again. While the phone stays away, that registration does not send an
-unchanged view again before 4 minutes after the last update. This stays below the 5 minutes after
-which a view that the phone published itself is stale.
+unchanged view again before 4 minutes after the last update. A view that the phone publishes itself in
+the background is stale after 5 minutes. The phone renews that time when it publishes again after 30
+seconds or more (`renewedStaleDate`), so the host update comes first.
 
 ## Android notifications
 

@@ -36,6 +36,10 @@ import {
   HOST_REGISTRATION_LIFETIME_MS,
   LiveActivityRemovals,
 } from "../apps/mobile/src/features/live-activity/model/live-activity-removals";
+import {
+  renewedStaleDate,
+  STALE_AFTER_BACKGROUND_MS,
+} from "../apps/mobile/src/features/live-activity/model/live-activity-sync";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { AgentService } from "../src/backend/agent-service";
 import { AgentStore } from "../src/backend/agent-store";
@@ -440,6 +444,17 @@ async function viewPastTheIphoneLimits() {
     const refreshPushes = android.length - quietPushes - 1;
     assert.ok(longestStale() <= 0, "Background refreshes made the view stale.");
     assert.ok(refreshPushes <= 30, `Background refreshes made the host send ${refreshPushes} updates in 2 hours.`);
+
+    const backgroundAt = clock.now;
+    let phoneStaleAt = new Date(backgroundAt + STALE_AFTER_BACKGROUND_MS);
+    for (const delay of [10_000, 25_000, HOUR]) {
+      await clock.advance(delay);
+      phoneStaleAt = renewedStaleDate(phoneStaleAt, clock.now);
+      host.registerAndroid("android", viewer, value);
+      const before = android.length;
+      await clock.advance(phoneStaleAt.getTime() - clock.now);
+      assert.ok(android.length > before, "A view that the phone published became stale before the host update.");
+    }
 
     busy = false;
     changes.emit("event", {
