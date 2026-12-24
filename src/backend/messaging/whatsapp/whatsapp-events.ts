@@ -265,6 +265,7 @@ export async function whatsAppInbound(
     mentionedUserIds: mentioned.filter((jid) => !mentionsOfMe.has(jid)).flatMap((jid) => userOf(jid) ?? []),
     files,
     ...(replyTo ? { replyTo } : {}),
+    ...(!isGroup && quotedId !== null && !repliesToPost ? { repliesToOther: true } : {}),
   };
   context.chats.rememberMessage(remembered);
   return { type: "message", message: inbound, chatJid, isGroup };

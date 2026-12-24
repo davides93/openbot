@@ -62,7 +62,7 @@ import { messagingIdempotencyKey } from "./messaging-idempotency";
 import { mentionNames, withMentionNames } from "./messaging-mentions";
 import { isQuietLine } from "./messaging-prompt";
 import { MessagingStatusPosts, type PendingFinal, type StatusPost, type StopButton } from "./messaging-status-posts";
-import type { MessagingConnectionRecord, MessagingLink } from "./messaging-store";
+import type { MessagingConnectionRecord, MessagingLink, MessagingPing } from "./messaging-store";
 import {
   MESSAGING_NOT_RUNNING,
   type MessagingActivity,
@@ -248,6 +248,7 @@ export class MessagingService {
   readonly #finalFailures = new Map<string, number>();
   readonly #chains = new Map<string, Deferred.Deferred<void>>();
   readonly #recent = new Set<string>();
+  readonly #claimedPings = new Set<string>();
   readonly #orchestratorLock = Semaphore.makeUnsafe(1);
   readonly #unsubscribe: Array<() => void> = [];
   readonly #ingress: MessagingIngress | null;
@@ -1447,7 +1448,7 @@ export class MessagingService {
             : this.#setState(live, state),
         );
       },
-      message: (message) => this.#dispatch(this.#receive(live, message)),
+      message: (message) => this.#dispatch(Effect.scoped(this.#receive(live, message))),
       action: (action) => this.#dispatch(this.#action(live, action)),
       renamed: (workspaceName) => this.#dispatch(this.#renamed(live, workspaceName)),
       placeCreated: (platformChannelId) => {
@@ -1615,9 +1616,6 @@ export class MessagingService {
         ? ping.agentId
         : null;
     const whatsappDirect = live.record.platform === "whatsapp" && message.isDirect;
-    const pending = whatsappDirect
-      ? store.pingAfterLink(live.record.connectionId, message.platformChannelId, message.threadKey, message.authorId)
-      : null;
     if (message.requiresLink && (pings.length ? !ping : !existing)) return;
     const dedupKey = `${live.record.connectionId}:${message.dedupKey}`;
     if (this.#recent.has(dedupKey)) return;
@@ -1626,6 +1624,11 @@ export class MessagingService {
       const oldest = this.#recent.values().next().value;
       if (oldest !== undefined) this.#recent.delete(oldest);
     }
+    const usedPing = whatsappDirect
+      ? yield* this.#claimPing(live.record.connectionId, message)
+      : existing || message.replyTo
+        ? null
+        : ping;
     const chatter =
       !message.mentioned &&
       this.#whatsapp?.everyMessageGroup(live.record.connectionId, message.platformChannelId) === true;
@@ -1676,9 +1679,6 @@ export class MessagingService {
     );
     const named = withMentionNames(message.text, mentioned);
     const quote = message.replyTo;
-    const contextPing = whatsappDirect ? pending : existing ? null : ping;
-    const usedPing =
-      contextPing && (!quote || (quote.ownPost && quotesPost(contextPing.text, quote.text))) ? contextPing : null;
     if (live.record.platform === "discord" && !message.isDirect && !existing) {
       const workflows = yield* this.#threads.workflowMention({
         connectionId: live.record.connectionId,
@@ -1907,6 +1907,23 @@ export class MessagingService {
     if (allowed.length === 0) return true;
     const roles = new Set(message.authorRoleIds ?? []);
     return allowed.some((role) => roles.has(role.id));
+  }
+
+  #claimPing(connectionId: string, message: InboundMessage): Effect.Effect<MessagingPing | null, never, Scope.Scope> {
+    const { platformChannelId, threadKey, authorId } = message;
+    const claimOf = (ping: MessagingPing) => [connectionId, platformChannelId, ping.userId, ping.createdAt].join(":");
+    return Effect.acquireRelease(
+      Effect.sync(() => {
+        const ping = this.#threads.store.pingAfterLink(connectionId, platformChannelId, threadKey, authorId);
+        if (!ping || !answersPost(message, ping.text) || this.#claimedPings.has(claimOf(ping))) return null;
+        this.#claimedPings.add(claimOf(ping));
+        return ping;
+      }),
+      (ping) =>
+        Effect.sync(() => {
+          if (ping) this.#claimedPings.delete(claimOf(ping));
+        }),
+    );
   }
 
   #pingAuthor(posterId: string, receiverId: string): string {
@@ -3347,6 +3364,12 @@ const QUOTE_MATCH_CHARACTERS = 60;
 
 function postLetters(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function answersPost(message: InboundMessage, post: string): boolean {
+  if (message.repliesToOther) return false;
+  const quote = message.replyTo;
+  return !quote || (quote.ownPost === true && quotesPost(post, quote.text));
 }
 
 function quotesPost(post: string, quoted: string): boolean {

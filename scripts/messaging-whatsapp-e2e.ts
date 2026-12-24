@@ -1003,8 +1003,44 @@ async function run() {
           message({ chat: jid, text: "Morning.", quotedId: post.id, quotedParticipant: OWNER_JID, quotedText: second }),
         );
         assert.ok(quoted.includes(teammatePost(second)), "A quoted reply lost the teammate's question.");
+
+        const third = "Shall I call the lead today?";
+        await postAs(agents, sales.id, OWNER_JID, third);
+        const elsewhere = await promptFor(
+          OWNER_JID,
+          message({
+            chat: OWNER_JID,
+            fromMe: true,
+            text: "Do this first.",
+            quotedId: "OWNER-TYPED",
+            quotedParticipant: OWNER_JID,
+            quotedText: "Pay the invoice",
+          }),
+        );
+        assert.equal(
+          elsewhere.includes(teammatePost(third)),
+          false,
+          "A reply to the owner's own message was shown as a reply to the question.",
+        );
+        const files = ["IN-ASKED-PDF-1", "IN-ASKED-PDF-2"].map((id) => ({
+          ...message({ chat: OWNER_JID, fromMe: true, text: "", id }),
+          message: { documentMessage: { fileName: `${id}.pdf`, mimetype: "application/pdf", fileLength: 4 } },
+        }));
+        phone.current().receive(files);
+        for (const { key } of files)
+          await until(() => received(agents, OWNER_JID, key.id ?? ""), "a file in a mailbox");
+        const ownLink = agents.messaging.store.linkByKey(connectionId(agents), OWNER_JID, "dm");
+        assert.ok(ownLink, "No conversation for the owner's chat.");
+        let asked = 0;
+        for (const { delivery } of mailbox.unresolvedMessagingDeliveries(ownLink.linkId)) {
+          const prepared = await runCauseEffect(agents.messaging.prepare({ delivery, managedAttachments: [] }));
+          if (prepared?.text.includes(teammatePost(third))) asked += 1;
+          await runCauseEffect(mailbox.markStarting(delivery.id));
+          await runCauseEffect(mailbox.markTerminal(delivery.id, "completed", null));
+        }
+        assert.equal(asked, 1, "Two files sent together did not get the question exactly once.");
         await runCauseEffect(messaging.removeWhatsAppSender(OWNER, ASKED_LEAD));
-        return { ownChat: "named", conversation: "named once", quotedReply: "named" };
+        return { ownChat: "named", conversation: "named once", quotedReply: "named", otherQuote: "kept", files: asked };
       },
     );
 

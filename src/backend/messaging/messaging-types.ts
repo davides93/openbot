@@ -100,6 +100,7 @@ export interface InboundMessage {
   files: InboundFile[];
   authorRoleIds?: readonly string[] | null;
   replyTo?: InboundQuote | null;
+  repliesToOther?: boolean;
 }
 
 interface InboundQuote {
