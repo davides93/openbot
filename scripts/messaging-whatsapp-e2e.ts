@@ -957,21 +957,24 @@ async function run() {
         const sales = agents.listAgents().find((agent) => agent.name === "Sales");
         assert.ok(sales, "No Sales agent.");
         const orchestratorId = connection(messaging)?.orchestratorAgentId;
-        const promptFor = async (chat: string, reply: WAMessage) => {
-          phone.current().receive([reply]);
-          await until(() => received(agents, chat, reply.key.id ?? ""), "the message in a mailbox");
+        const promptsFor = async (chat: string, messages: WAMessage[]) => {
+          phone.current().receive(messages);
+          for (const { key } of messages)
+            await until(() => received(agents, chat, key.id ?? ""), "the message in a mailbox");
           const link = agents.messaging.store.linkByKey(connectionId(agents), chat, "dm");
           assert.ok(link, "No conversation for the message.");
           assert.equal(link.agentId, orchestratorId, "The message did not reach the orchestrator.");
-          const [request] = mailbox.unresolvedMessagingDeliveries(link.linkId);
-          assert.ok(request, "No request waits for the message.");
-          const prepared = await runCauseEffect(
-            agents.messaging.prepare({ delivery: request.delivery, managedAttachments: [] }),
-          );
-          await runCauseEffect(mailbox.markStarting(request.delivery.id));
-          await runCauseEffect(mailbox.markTerminal(request.delivery.id, "completed", null));
-          return prepared?.text ?? "";
+          const prompts: string[] = [];
+          for (const { delivery } of mailbox.unresolvedMessagingDeliveries(link.linkId)) {
+            const prepared = await runCauseEffect(agents.messaging.prepare({ delivery, managedAttachments: [] }));
+            prompts.push(prepared?.text ?? "");
+            await runCauseEffect(mailbox.markStarting(delivery.id));
+            await runCauseEffect(mailbox.markTerminal(delivery.id, "completed", null));
+          }
+          assert.equal(prompts.length, messages.length, "A message has no request of its own.");
+          return prompts;
         };
+        const promptFor = async (chat: string, reply: WAMessage) => (await promptsFor(chat, [reply]))[0] ?? "";
         const teammatePost = (text: string) => `OpenBot, a post by your teammate Sales: ${text}`;
 
         const ownQuestion = "Shall I send the offer to the new lead?";
@@ -1026,19 +1029,22 @@ async function run() {
           ...message({ chat: OWNER_JID, fromMe: true, text: "", id }),
           message: { documentMessage: { fileName: `${id}.pdf`, mimetype: "application/pdf", fileLength: 4 } },
         }));
-        phone.current().receive(files);
-        for (const { key } of files)
-          await until(() => received(agents, OWNER_JID, key.id ?? ""), "a file in a mailbox");
-        const ownLink = agents.messaging.store.linkByKey(connectionId(agents), OWNER_JID, "dm");
-        assert.ok(ownLink, "No conversation for the owner's chat.");
-        let asked = 0;
-        for (const { delivery } of mailbox.unresolvedMessagingDeliveries(ownLink.linkId)) {
-          const prepared = await runCauseEffect(agents.messaging.prepare({ delivery, managedAttachments: [] }));
-          if (prepared?.text.includes(teammatePost(third))) asked += 1;
-          await runCauseEffect(mailbox.markStarting(delivery.id));
-          await runCauseEffect(mailbox.markTerminal(delivery.id, "completed", null));
-        }
+        const asked = (await promptsFor(OWNER_JID, files)).filter((text) => text.includes(teammatePost(third))).length;
         assert.equal(asked, 1, "Two files sent together did not get the question exactly once.");
+
+        const fourth = "Shall I book the room?";
+        await postAs(agents, sales.id, OWNER_JID, fourth);
+        const aside = message({
+          chat: OWNER_JID,
+          fromMe: true,
+          text: "Done.",
+          quotedId: "OWNER-TYPED",
+          quotedParticipant: OWNER_JID,
+        });
+        const answerNow = message({ chat: OWNER_JID, fromMe: true, text: "Yes, book it." });
+        const [first = "", next = ""] = await promptsFor(OWNER_JID, [aside, answerNow]);
+        assert.equal(first.includes(teammatePost(fourth)), false, "The other reply was shown as the answer.");
+        assert.ok(next.includes(teammatePost(fourth)), "An answer right after another reply lost the teammate's name.");
         await runCauseEffect(messaging.removeWhatsAppSender(OWNER, ASKED_LEAD));
         return { ownChat: "named", conversation: "named once", quotedReply: "named", otherQuote: "kept", files: asked };
       },
