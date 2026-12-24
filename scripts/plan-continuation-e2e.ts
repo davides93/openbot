@@ -14,6 +14,7 @@ import {
   isAgentAnswer,
   NO_ANSWER_NOTICE_ITEM_TYPE,
   PLAN_CONTINUATION_ITEM_TYPE,
+  routineCardMessageId,
   routineReportMessageId,
 } from "@openbot/contracts/ipc";
 import type { UiBlockSpec } from "@openbot/contracts/ui-blocks";
@@ -4464,6 +4465,7 @@ try {
       thread,
       card: routineRunDetails(thread, id),
       chat: chat().map((message) => message.text),
+      cards: chatMessages(agent.id).filter((message) => message.id === routineCardMessageId(id)).length,
       ends: current.events.slice(since).filter((event) => event.type === "thread-turn-completed").length,
       status: current.service.listRoutineRuns({ agentId: agent.id, routineId: routine.id })[0]?.status,
     };
@@ -4554,7 +4556,20 @@ try {
     assert.equal(run.turns.length, 2);
     assert.deepEqual(run.chat, ["I collected the prices."], "The first answer is not lost.");
     assert.equal(run.status, "succeeded");
+    assert.equal(run.ends, 1, "The report notifies.");
+    assert.equal(run.cards, 1, "The card of the run stays.");
     return { report: run.chat };
+  });
+
+  await check("a provider stop during the continuation of a routine run keeps its first answer", async () => {
+    const run = await runRoutine(
+      "Exited",
+      `Report the exits. ${verdicts(sendsNext("exit"))} ${plan(collected, { ...collected, exits: true })}`,
+    );
+    assert.deepEqual(run.chat, ["I collected the prices."]);
+    assert.notEqual(run.status, "succeeded");
+    assert.equal(run.cards, 1);
+    return { status: run.status };
   });
 
   await check("a second teammate request keeps the routine and its source chat", async () => {
@@ -6960,6 +6975,43 @@ try {
       ["I collected the prices."],
     );
     assert.equal(turnsSince(mark).filter((turn) => turn.note).length, 0, "No continuation runs after the restart.");
+    return { reports: 1 };
+  });
+
+  await check("a restart during the continuation of a routine run keeps its first answer", async () => {
+    const agent = await createAgent("Cutrun");
+    const release = join(root, "cut-routine");
+    const routine = current.service.createRoutine(
+      {
+        agentId: agent.id,
+        name: "Cut report",
+        instruction: `Report after a cut. ${verdicts(sendsNext("cut"))} ${plan(collected, { ...collected, holdUntil: release })}`,
+        active: false,
+        timezone: "UTC",
+        schedule: { kind: "custom", expression: "0 9 * * *" },
+        runIn: "chat",
+      },
+      { recordConversationEvent: false },
+    );
+    const mark = loggedTurns().length;
+    const { id, deliveryId } = await runCauseEffect(
+      current.service.testRoutine({ agentId: agent.id, routineId: routine.id }),
+    );
+    assert.ok(deliveryId);
+    await waitFor("the continuation", () => turnsSince(mark).some((turn) => turn.note));
+    await waitFor("the running continuation", () => current.mailbox.getDelivery(deliveryId)?.delivery.turnId);
+    await runCauseEffect(current.service.stop());
+    current.database.close();
+    current = openService();
+    await runCauseEffect(current.service.initialize());
+    assert.equal(await settled(deliveryId), "interrupted");
+    const reports = () => chatMessages(agent.id).filter((message) => message.id.startsWith(routineReportMessageId(id)));
+    await waitFor("the report after the restart", () => reports().length > 0);
+    assert.deepEqual(
+      reports().map((message) => message.text),
+      ["I collected the prices."],
+    );
+    assert.equal(turnsSince(mark).filter((turn) => turn.note).length, 1, "The run does not start again.");
     return { reports: 1 };
   });
 

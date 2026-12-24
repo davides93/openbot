@@ -2067,7 +2067,8 @@ earlier run does not count. A run with no open plan step gets no check. The note
 (`routineRunContinuationPrompt`) tells the agent to check what it already sent and to end with the complete report,
 because only the last answer goes to the source chat. After a limit, or a continuation with no tool step and the
 same open steps, the thread and the source chat show "The agent stopped with open steps in its plan". When the last
-turn gives no answer or fails, or a restart ends the continuation, the source chat gets the last earlier answer of the run.
+turn gives no answer or fails, or a provider stop or a restart ends it, the source chat gets the last earlier answer
+of the run (`answerBeforeContinuation`, `reportableTurnIds`). A run that the user stopped gets no report.
 Channel routines, workflow steps, a run that works in the main chat for an older client, and a run that continues a
 wait do not continue in this way.
 

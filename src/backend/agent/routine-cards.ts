@@ -227,9 +227,12 @@ export class RoutineCards {
   }
 
   #quiet(run: RoutineRun): boolean {
-    const turnId = run.deliveryId && this.#mailbox.getDelivery(run.deliveryId)?.delivery.turnId;
+    const context = run.deliveryId ? this.#mailbox.getDelivery(run.deliveryId) : null;
+    const turnId = context?.delivery.turnId;
     if (!turnId) return false;
-    const answers = this.#store.database.readTurnAssistantMessages(run.agentId, turnId);
+    const answers = [...new Set([turnId, ...(context.planContinuation?.turnIds ?? [])])].flatMap((id) =>
+      this.#store.database.readTurnAssistantMessages(run.agentId, id),
+    );
     return !answers.some(
       (message) => (isAgentAnswer(message) && !isNoUpdateAnswer(message.text)) || message.attachments?.length,
     );

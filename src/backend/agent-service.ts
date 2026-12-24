@@ -568,6 +568,7 @@ import type { SignInRegion } from "./kimi-region";
 import type { LinkWallet } from "./link-wallet";
 import {
   channelLane,
+  type DeliveryContext,
   KEPT_DRAFT_SWEEP_INTERVAL_MS,
   type MailboxStore,
   MESSAGING_LANE,
@@ -884,6 +885,13 @@ interface WorkflowModelInput {
   model: string | null;
   effort: AgentReasoningEffort | null;
   light?: boolean;
+}
+
+function reportableTurnIds({ delivery, planContinuation }: DeliveryContext): string[] {
+  const { status, turnId } = delivery;
+  if (status !== "completed" && status !== "failed" && status !== "interrupted") return [];
+  const continued = (planContinuation?.turnIds ?? []).filter((id) => id !== turnId).toReversed();
+  return status === "completed" && turnId ? [turnId, ...continued] : continued;
 }
 
 export class AgentService extends EventEmitter<AgentServiceEvents> {
@@ -11907,30 +11915,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const run = this.#routines.runForDelivery(deliveryId);
     if (!run || run.status === "cancelled") return;
     const route = this.#routines.cards.route(run);
-    const delivery = this.#mailbox.getDelivery(deliveryId)?.delivery;
-    if (!route || (!route.returnAnswer && !late) || delivery?.status !== "completed" || !delivery.turnId) return;
-    const turnId = late?.turnId ?? delivery.turnId;
+    const context = this.#mailbox.getDelivery(deliveryId);
+    if (!route || (!route.returnAnswer && !late) || !context) return;
+    const turnIds = late ? [late.turnId] : reportableTurnIds(context);
+    if (turnIds.length === 0) return;
     const thread = this.#tasks.threadOfRoutine(run.agentId, run.routineId);
     if (thread?.taskId !== route.taskId || thread.taskId !== this.#mailbox.taskIdForDelivery(deliveryId)) return;
     this.#conversation.registerTaskThread(run.agentId, thread.threadId);
     if (!late) this.#boot.refreshBackfilledConversation(run.agentId, thread.threadId);
     let worker = this.#conversation.ensureSnapshot(run.agentId, thread.threadId);
-    const inWindow = worker.messages.some((message) => message.turnId === turnId && message.author === "assistant");
+    const inWindow = worker.messages.some(
+      (message) => message.turnId === late?.turnId && message.author === "assistant",
+    );
     const olderTurn = late !== undefined && !inWindow;
     if (olderTurn)
-      worker = { ...worker, messages: this.#store.database.readTurnAssistantMessages(run.agentId, turnId) };
-    const answers = worker.messages.filter(
-      (message) => message.turnId === turnId && message.author === "assistant" && message.status === "completed",
-    );
-    if (answers.some((message) => message.itemType === ROUTINE_REPORTED_ANSWER_ITEM_TYPE)) return;
-    const answer = answers.findLast(isAgentAnswer) ?? answers.findLast((message) => message.attachments?.length);
-    if (!answer || isNoUpdateAnswer(answer.text)) return;
+      worker = { ...worker, messages: this.#store.database.readTurnAssistantMessages(run.agentId, late.turnId) };
+    let answer: ConversationMessage | undefined;
+    for (const turnId of turnIds) {
+      const answers = worker.messages.filter(
+        (message) => message.turnId === turnId && message.author === "assistant" && message.status === "completed",
+      );
+      if (answers.some((message) => message.itemType === ROUTINE_REPORTED_ANSWER_ITEM_TYPE)) return;
+      answer = answers.findLast(isAgentAnswer) ?? answers.findLast((message) => message.attachments?.length);
+      if (answer && !isNoUpdateAnswer(answer.text)) break;
+      answer = undefined;
+    }
+    if (!answer) return;
     const posted = late
       ? yield* this.#postRoutineReport(run, route, answer, worker)
       : yield* this.#routineAnswered(run.agentId, deliveryId, answer, worker);
     if (!posted) return;
     const eventType = "routine.report-recovered";
-    const detail = { runId: run.id, turnId };
+    const detail = { runId: run.id, turnId: answer.turnId };
     if (olderTurn)
       this.#store.database.persistConversationChanges({
         agentId: run.agentId,

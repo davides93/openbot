@@ -5285,6 +5285,7 @@ export class TurnLifecycle {
         (this.#ownTaskReports(deliveries) || this.#continuesOnlyClosedWaits(deliveries));
       if (silentUpdate) dropEmptyAttempts(snapshot.messages, turnId);
       const includesRoutine = deliveries.some(({ delivery }) => delivery.sender.kind === "routine");
+      const heldAnswer = routineRun ? answerBeforeContinuation(snapshot.messages, deliveries) : undefined;
       const quiet =
         silentUpdate ||
         (settles &&
@@ -5301,7 +5302,7 @@ export class TurnLifecycle {
               : !channelTurn && !includesRoutine && dropNoUpdateAnswers(snapshot, turnId)));
       if (quiet && quietTurn) {
         keepNewest(this.#quietTurns, turnId);
-        if (includesRoutine)
+        if (includesRoutine && heldAnswer === undefined)
           this.#hooks.routineRunEndedQuiet?.(
             agentId,
             turnId,
@@ -5776,14 +5777,14 @@ export class TurnLifecycle {
       this.#dropSkippedWelcomeReply(snapshot.messages, turnId);
       this.#skippedWelcomes.delete(turnId);
       let reportedTo: string | null = null;
-      if (routineDelivery && !continuation && outcome !== "interrupted") {
+      if (routineDelivery && !continuation && (outcome !== "interrupted" || routineStopReason !== null)) {
         const ownAnswer = reportsRoutineRun
           ? (latestAssistant ??
             snapshot.messages.findLast(
               (message) => message.turnId === turnId && message.author === "assistant" && message.attachments?.length,
             ))
           : undefined;
-        const answer = ownAnswer ?? (routineRun ? answerBeforeContinuation(snapshot.messages, deliveries) : undefined);
+        const answer = ownAnswer ?? heldAnswer;
         if (answer) reportedTo = yield* this.#hooks.routineAnswered(agentId, routineDelivery, answer, snapshot);
       }
       this.#conversation.emitConversation(snapshot, "turn.completed", { turnId, status: outcome });
@@ -5828,7 +5829,7 @@ export class TurnLifecycle {
         turnId,
         status: outcome,
         origin: deliveries[0]?.delivery.sender.kind ?? "unknown",
-        ...(quiet || failedReminder || onlyHiddenAnswer ? { quiet: true as const } : {}),
+        ...((quiet && heldAnswer === undefined) || failedReminder || onlyHiddenAnswer ? { quiet: true as const } : {}),
         ...(continuation ? { continues: true as const } : {}),
         ...(answersUser ? { answersUser: true as const } : {}),
         ...(reportedTo
