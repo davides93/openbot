@@ -1224,6 +1224,10 @@ the token and does the platform work for the hosts:
   with the same link, so main reports only its first delivery. The web client reports the same result
   from its tab hand-off. The connect dialog shows an error for a refused link, and after 10 minutes
   with no result, which is the life of the account service's sign-in state.
+- **Copied link.** When the browser does not open the link, the return page offers "Copy link", and the
+  desktop connect dialog has a field for it while it waits (`messaging:finish-install`). Main finishes it
+  as the opened link: on this computer, then on the joined server. A refused copy keeps the install
+  waiting and sends no result.
 - **Events.** Signal keeps one Gateway connection (`@discordjs/ws`) with the guilds, guild messages
   and direct messages intents, and no privileged intent. It passes on only a guild message that
   mentions the bot or the bot's own role, and a press of an OpenBot button, which it acknowledges to
