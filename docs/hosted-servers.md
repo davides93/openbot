@@ -621,8 +621,11 @@ While that file is less than 60 minutes old, `trigger` does not try again, so a 
 cannot install, or an apt that systemd stopped at the time limit, does not block each restart. A
 reboot tries again. While boat restores the disk, `trigger` does not check the packages, so a resume
 stays fast; a server that cannot start without the package gets it at its first start after the
-restore. Because `apt-get update` and the install can take minutes, `openbot.service` has
-`TimeoutStartSec=15min`.
+restore. `trigger` also does no apt work while another package install holds a dpkg or apt lock, and
+writes no file for it: `needrestart` restarts `openbot.service` from an apt hook, and that apt keeps
+its lock until the restart ends. `trigger` sets `HOME=/root`, because systemd gives a root step of a
+unit with `User=` the home of the service user, and dpkg runs commands from `~/.dpkg.cfg`. Because
+`apt-get update` and the install can take minutes, `openbot.service` has `TimeoutStartSec=15min`.
 
 The Linux build contains `scripts/hosting/` (without the TypeScript files) in `resources/hosting`.
 On a server, root runs `openbot-hosted-update`:
