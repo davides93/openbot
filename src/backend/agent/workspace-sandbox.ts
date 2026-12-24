@@ -21,18 +21,26 @@ export function codexApprovalPolicy(agent: Pick<AgentSummary, "access">, asksFir
 
 const foundFolders = new Map<string, boolean>();
 const unwritableFolders = new Set<string>();
+const refusedFolders = new Set<string>();
 
-type FolderAgent = Pick<AgentSummary, "id" | "additionalFolders">;
+type FolderAgent = Pick<AgentSummary, "id" | "additionalFolders"> & { channelFolders?: readonly string[] };
 
-let channelFoldersOf: (agentId: string) => readonly string[] = () => [];
+type ChannelFolderSource = (agentId: string, channelId?: string) => readonly string[];
 
-export function setChannelFolderSource(source: (agentId: string) => readonly string[]): void {
+let channelFoldersOf: ChannelFolderSource = () => [];
+
+export function setChannelFolderSource(source: ChannelFolderSource): void {
   channelFoldersOf = source;
+}
+
+export function withFoldersOfChannel<Agent extends FolderAgent>(agent: Agent, channelId: string | null): Agent {
+  return { ...agent, channelFolders: channelId === null ? [] : channelFoldersOf(agent.id, channelId) };
 }
 
 export function effectiveAgentFolders(agent: FolderAgent): string[] {
   const own = agent.additionalFolders ?? [];
-  return [...own, ...channelFoldersOf(agent.id).filter((folder) => !own.includes(folder))];
+  const shared = agent.channelFolders ?? channelFoldersOf(agent.id);
+  return [...own, ...shared.filter((folder) => !own.includes(folder))];
 }
 
 export const checkAgentFolders = Effect.fn("checkAgentFolders")(function* (agent: FolderAgent) {
@@ -64,6 +72,16 @@ const isWritableFolder = (folder: string) =>
 
 export function unwritableAgentFolders(agent: FolderAgent): string[] {
   return existingAgentFolders(agent).filter((folder) => unwritableFolders.has(folder));
+}
+
+export function leaveOutRefusedFolders(folders: readonly string[]): void {
+  for (const folder of folders) refusedFolders.add(folder);
+}
+
+export function refusedAgentFolders(agent: FolderAgent & Pick<AgentSummary, "access">): string[] {
+  return workspaceAccessEnforced(agent)
+    ? existingAgentFolders(agent).filter((folder) => refusedFolders.has(folder))
+    : [];
 }
 
 export function existingAgentFolders(agent: FolderAgent): string[] {
@@ -266,10 +284,11 @@ const sandboxWritableRoots = (
       );
 
 function codexWritableRoots(agent: WorkspaceAgent, sharedRoot: string): string[] {
+  const refused = refusedAgentFolders(agent);
   return [
     agent.workspacePath,
     sharedRoot,
-    ...existingAgentFolders(agent).filter((folder) => !unwritableFolders.has(folder)),
+    ...existingAgentFolders(agent).filter((folder) => !unwritableFolders.has(folder) && !refused.includes(folder)),
   ];
 }
 
