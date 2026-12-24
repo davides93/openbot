@@ -30,6 +30,7 @@ import { encodeLiveActivityBytes } from "@openbot/team-client/live-activity-seal
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
 import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
+import { shownReplyNotifications } from "@/features/push-notifications/use-notification-taps";
 import { useLiveActivitiesPreference } from "@/features/settings/model/live-activities";
 import {
   effectiveServerNotificationSetting,
@@ -59,6 +60,8 @@ import {
   saveLiveActivityDismissals,
   stillDismissedUnread,
   unreadAllDismissed,
+  withNotifiedUnread,
+  withoutUnread,
 } from "./model/live-activity-dismissals";
 import { useLiveActivityHost } from "./model/live-activity-host";
 import { liveActivityHostKeys, loadLiveActivitySecret, resetLiveActivitySecret } from "./model/live-activity-keys";
@@ -220,6 +223,7 @@ export function useLiveActivity({
           if (swiped || swipedUnread) {
             const known = swiped && saved.dismissed.some((failure) => sameLiveActivityFailure(failure, shown.failure));
             updateDismissals({
+              ...saved,
               shown: swiped ? null : saved.shown,
               dismissed: swiped && !known ? [...saved.dismissed, shown.failure] : saved.dismissed,
               shownUnread: swipedUnread ? null : saved.shownUnread,
@@ -302,8 +306,43 @@ export function useLiveActivity({
     [drawBloub],
   );
 
+  const unreadReplies = useCallback(
+    (agents: readonly MobileAgent[] = agentsRef.current): LiveActivityUnread[] => {
+      const { unreadAgentIds, unreadCounts, firstUnreadMessageIds } = liveState.get();
+      const unread = new Set(unreadAgentIds);
+      return agents
+        .filter((agent) => unread.has(agent.id))
+        .map((agent) => ({
+          serverId: agent.serverId,
+          agentId: agent.id,
+          count: Math.max(1, unreadCounts[agent.id] ?? 1),
+          firstMessageId: firstUnreadMessageIds[agent.id] ?? null,
+        }));
+    },
+    [liveState],
+  );
+  const applyUnread = useCallback(
+    (agents?: readonly MobileAgent[]) => {
+      if (!live) return;
+      const shown = withoutUnread(unreadReplies(agents), savedDismissals().notifiedUnread);
+      live.coordinator.retainServers(serverIds);
+      for (const serverId of serverIds) {
+        live.coordinator.replaceUnreadReplies(
+          serverId,
+          Object.fromEntries(
+            shown.filter((entry) => entry.serverId === serverId).map((entry) => [entry.agentId, entry.count]),
+          ),
+        );
+      }
+    },
+    [live, serverIds, unreadReplies, savedDismissals],
+  );
+  const applyUnreadRef = useRef(applyUnread);
+  applyUnreadRef.current = applyUnread;
+  const notificationCheck = useRef({ last: 0, force: false });
+
   const publish = useCallback(
-    (force = false) => {
+    (force = false, notificationsChecked = false) => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       if (!live || !received.current || disposed.current) return;
@@ -321,8 +360,14 @@ export function useLiveActivity({
       const shownOrder = serverOrder.current.filter((serverId) => !hiddenServers.has(serverId));
       const presentation = live.coordinator.presentation(shownOrder);
       if (REQUEST_MODES.has(presentation.mode) && unconfirmed.current.has(presentation.serverId)) return;
-      const { unreadAgentIds, unreadCounts, firstUnreadMessageIds } = liveState.get();
-      const unread = new Set(unreadAgentIds);
+      if (isAndroid && presentation.mode === "message" && !notificationsChecked) {
+        checkNotifications();
+        return;
+      }
+      const { unreadCounts, firstUnreadMessageIds } = liveState.get();
+      const unread = new Set(
+        withoutUnread(unreadReplies(), savedDismissals().notifiedUnread).map((entry) => entry.agentId),
+      );
       const servers = new Set(shownOrder);
       const unreadAgents = agentsRef.current
         .filter(
@@ -387,6 +432,29 @@ export function useLiveActivity({
       if (fitted && presentation.mode === "message") shownUnread.current.set(fitted, unreadNow);
       void activitySync.show(fitted, foregroundRef.current ? undefined : staleDate.current);
 
+      function checkNotifications(): void {
+        const check = notificationCheck.current;
+        check.force ||= force;
+        check.last += 1;
+        const id = check.last;
+        void shownReplyNotifications()
+          .catch(() => [])
+          .then((notifications) => {
+            if (disposed.current || id !== check.last) return;
+            const forced = check.force;
+            check.force = false;
+            const saved = savedDismissals();
+            const current = unreadReplies();
+            const known = stillDismissedUnread(saved.notifiedUnread, current);
+            const notifiedUnread = withNotifiedUnread(known, current, notifications);
+            if (JSON.stringify(notifiedUnread) !== JSON.stringify(saved.notifiedUnread)) {
+              updateDismissals({ ...saved, notifiedUnread });
+            }
+            applyUnreadRef.current();
+            publish(forced, true);
+          });
+      }
+
       function hostOwnsShownActivity(): boolean {
         if (!isAndroid || foregroundRef.current || !live) return false;
         const hostServer = hostRegistered.current;
@@ -418,7 +486,7 @@ export function useLiveActivity({
         return bloubFile(colored, mood);
       }
     },
-    [live, liveState, syncFor, bloubFile, drawAwayFace, keepAvatars, savedDismissals, updateDismissals],
+    [live, liveState, syncFor, bloubFile, drawAwayFace, keepAvatars, savedDismissals, updateDismissals, unreadReplies],
   );
   publishRef.current = () => {
     if (!foregroundRef.current) publish();
@@ -549,23 +617,8 @@ export function useLiveActivity({
 
   useEffect(() => {
     if (!live) return;
-    const applyUnread = () => {
-      const { unreadAgentIds, unreadCounts } = liveState.get();
-      const unread = new Set(unreadAgentIds);
-      live.coordinator.retainServers(serverIds);
-      for (const serverId of serverIds) {
-        live.coordinator.replaceUnreadReplies(
-          serverId,
-          Object.fromEntries(
-            agents
-              .filter((agent) => agent.serverId === serverId && unread.has(agent.id))
-              .map((agent) => [agent.id, Math.max(1, unreadCounts[agent.id] ?? 1)]),
-          ),
-        );
-      }
-      schedule();
-    };
-    applyUnread();
+    applyUnread(agents);
+    schedule();
     let shown = liveState.get();
     return liveState.subscribe(() => {
       const next = liveState.get();
@@ -575,9 +628,10 @@ export function useLiveActivity({
         next.firstUnreadMessageIds === shown.firstUnreadMessageIds;
       if (unchanged) return;
       shown = next;
-      applyUnread();
+      applyUnread(agents);
+      schedule();
     });
-  }, [live, liveState, serverIds, agents, schedule]);
+  }, [live, liveState, agents, applyUnread, schedule]);
 
   useEffect(() => (live ? onLiveActivityAction(setRequest) : undefined), [live]);
 

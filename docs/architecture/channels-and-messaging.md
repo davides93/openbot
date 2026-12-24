@@ -276,10 +276,27 @@ that shows, ignores an update older than the last one, and opens the seal with t
 active host that the app writes into `live-update-keys.json`. A seal that it cannot open shows the
 fallback view as stale. A host advertises the capability only when it has an Android sender.
 
+A reply shows as a notification or on the Live Update, not on both. The Live Update is silent and the
+host does not know if it shows, so on Android the notification comes first. While the first send of a
+reply notification runs, `LiveActivityPushService` holds a view that would show that reply. When the
+relay takes the notification, `PushNotificationService` keeps the unread count and the first unread
+message of that agent for the phone session (`notifiedReplies`, in memory), and the Live Update does
+not count these replies. With nothing else to show, the host sends an urgent `end`. When the send
+fails, or the host sends no notification for the reply, the Live Update shows the reply. Work,
+questions, approvals, browser steps, failed turns and side threads do not use this rule. After an
+`end`, the Live Update comes back when the app runs and has something to show.
+
+The app uses the same rule, because each push starts a background refresh that could show the Live
+Update again. Before `use-live-activity.ts` shows a message view on Android, it reads the reply
+notifications that Android shows now. It keeps the unread replies of their agents in
+`live-activity-dismissals.json` (`notifiedUnread`), so they stay off the Live Update after the user
+swipes the notification away or the app restarts. A new reply without a notification shows again.
+
 ## Android notifications
 
 An Android phone gets the same notifications in the same conditions, through Firebase Cloud
-Messaging. The host does not check the Android Live Update before it sends a notification. The phone registers with
+Messaging. The host does not check the Android Live Update before it sends a notification; a reply that
+sent a notification stays off the Live Update ([Android Live Updates](#android-live-updates)). The phone registers with
 every connected server that supports `push-notifications-android-v1`
 (`POST /v1/push-notifications/android-registration`): the Firebase token of the app, the secret of
 that host, the language, the level, a mute end, the preview switch, and the sound. A registration
