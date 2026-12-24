@@ -728,6 +728,7 @@ export function useLiveActivity({
     if (!live) return;
     const created = new LiveActivityRemovals({
       storage: liveActivityRegistrationFile,
+      ...(isAndroid ? { hostRegistrationLifetimeMs: Number.POSITIVE_INFINITY } : {}),
       remove: (serverId) =>
         new Promise<void>((resolve, reject) => {
           void enqueueRegistration(() => postRef.current(serverId, PUSH_ROUTES.remove, {}).then(resolve, reject));
