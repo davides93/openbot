@@ -2,6 +2,7 @@ import { Portal } from "@solidjs/web";
 import { type Accessor, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 import { detectDownloadPlatform } from "../../lib/download-platforms";
 import { OPENBOT_DOWNLOAD_LINKS } from "../../lib/landing-links";
+import { LandingIcon } from "../landing/LandingIcon";
 import { Button } from "../ui/button";
 import type { OpenAppFallbackText } from "./page-text";
 
@@ -109,14 +110,15 @@ function CopyAppLinkButton(props: { copy: OpenAppLinkCopy }) {
     }
     setCopied(true);
   };
+  const icon = () => (copied() ? "check" : "copy");
   return (
     <button
       type="button"
       autofocus
       class="landing-button landing-button-primary landing-button-sm"
-      data-icon={copied() ? "check" : "copy"}
       onClick={() => void copy()}
     >
+      <LandingIcon name={icon()} />
       {copied() ? props.copy.copied : props.copy.label}
     </button>
   );
