@@ -911,6 +911,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         ...(host.licenseRaisesMemberLimit === undefined
           ? {}
           : { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit }),
+        ...(host.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: host.planRaisesMemberLimit }),
         ...(host.hosted === undefined ? {} : { hosted: host.hosted }),
         ...(host.restartAvailable === undefined ? {} : { restartAvailable: host.restartAvailable }),
         ...(host.storageGb === undefined ? {} : { storageGb: host.storageGb }),
@@ -1360,11 +1361,13 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     return agentAccountChoice() ? accountUsage() : undefined;
   }
   const usageRows = createMemo(() => accountUsageProviderRows(accountUsage(), providerAdmin.status().providers, text));
-  async function refreshRailUsage() {
+  async function refreshRailUsage(provider: AgentProviderId) {
+    const refreshed = await workspace.runtime.refreshUsage?.(provider);
     await Promise.all([
       providerAdmin.hostAccounts.refreshUsage(),
       usageReading.usageTargetKey() && usageReading.refreshUsage(),
     ]);
+    if (refreshed?.failed) throw new Error(text.t("account.usage.readFailed"));
   }
   createUsageRefreshPoll({
     target: () => (usageReading.usageReady() ? usageReading.usageTargetKey() : null),
@@ -5122,6 +5125,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         onCreateInvite={serverSettings.createInvite}
                         ownerTransfer={ownerTransferCalls()}
                         license={licenseCalls}
+                        planUpgrade={{ billing: billingCalls, hostedServers: hostedServers.calls }}
                         onDownloadDesktopApp={() => void window.open("/download", "_blank", "noopener")}
                         onContactUs={() => window.location.assign(HOSTED_SERVER_CONTACT_URL)}
                         onUpdateMember={serverSettings.updateMember}

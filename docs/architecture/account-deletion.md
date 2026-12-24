@@ -71,7 +71,10 @@ same email can make a new account. Name, picture, chat color and analytics answe
 ## Not deleted
 
 - Data on the user's computers and servers. It stays where it is.
-- Billing records and invoices.
+- Billing records and invoices, with the credit purchases, ledger entries, holds, grants, code
+  redemptions and audit records. The audit records end after 400 days, as for each account.
+- The Gmail inbox of an account that got the welcome credits, with the account ID, in
+  `credit_welcome_inboxes`. It stops a second grant to the same inbox.
 - The invite credit records (`referral_credits`, `referral_reversals`). They are money records: a
   refund must find the credit that it takes back, and the other account keeps the credit it earned.
 - The name of each server that the user owned, in its `remote_hosts` row.
