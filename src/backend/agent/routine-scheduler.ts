@@ -1409,6 +1409,7 @@ export class RoutineScheduler implements RoutineDueSource {
     if (!run || run.status === "cancelled") return false;
     const status = routineStatusForDelivery(delivery);
     if (run.status === "needs-attention" && ["starting", "running"].includes(delivery.status)) return false;
+    if (run.status === "running" && delivery.status === "starting") return false;
     const error = status === "failed" ? failedRunReason(delivery.error, run) : delivery.error;
     if (run.status === status && run.error === error) return false;
     if (status === "queued") {

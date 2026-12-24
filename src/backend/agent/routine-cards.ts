@@ -6,6 +6,8 @@ import {
   type ConversationMessage,
   type ConversationSnapshot,
   isAgentAnswer,
+  NO_ANSWER_NOTICE_ITEM_TYPE,
+  PLAN_STOPPED_ID_SUFFIX,
   ROUTINE_REPORTED_ANSWER_ITEM_TYPE,
   type RoutineRun,
   routineCardMessageId,
@@ -13,6 +15,7 @@ import {
   routineRunConversationEventItemType,
 } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import type { AgentRoutineStore } from "../agent-routine-store";
 import type { AgentStore } from "../agent-store";
@@ -408,10 +411,29 @@ export class RoutineCards {
         yield* discard();
         return null;
       }
+      if (this.#stoppedWithOpenSteps(run, answer, worker))
+        reports.push({
+          id: `${id}:stopped`,
+          author: "system",
+          source: "system",
+          status: "completed",
+          createdAt: new Date().toISOString(),
+          itemType: NO_ANSWER_NOTICE_ITEM_TYPE,
+          text: sourceText("status.agent.planStopped"),
+        });
       this.#publish(snapshot, threadId, run, card ? [card, ...reports] : reports, staged);
       return markReported();
     }).pipe(Effect.onError(discard));
   });
+
+  #stoppedWithOpenSteps(run: RoutineRun, answer: ConversationMessage, worker: ConversationSnapshot): boolean {
+    const lastTurn = run.deliveryId ? this.#mailbox.getDelivery(run.deliveryId)?.delivery.turnId : null;
+    return worker.messages.some(
+      ({ id }) =>
+        id === `${answer.turnId}${PLAN_STOPPED_ID_SUFFIX}` ||
+        (lastTurn != null && id === `${lastTurn}${PLAN_STOPPED_ID_SUFFIX}`),
+    );
+  }
 
   #publish(
     snapshot: ConversationSnapshot,

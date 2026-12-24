@@ -1542,6 +1542,22 @@ export class TurnLifecycle {
     );
   }
 
+  #mayContinueRoutineRun(
+    agentId: string,
+    taskId: string | null,
+    turnId: string,
+    deliveries: readonly DeliveryContext[],
+  ): boolean {
+    return (
+      this.#hooks.checkFinish !== undefined &&
+      this.#hooks.skipsFinishCheck?.(agentId) !== true &&
+      routineRunTurn(deliveries) &&
+      deliveries.every(({ delivery }) => this.#openRoutineRun(delivery.id)) &&
+      !this.#otherRequestWorkOpen(agentId, taskId) &&
+      this.#mayContinue(agentId, taskId, turnId, deliveries)
+    );
+  }
+
   #mayContinueNow(
     agentId: string,
     taskId: string | null,
@@ -5314,14 +5330,13 @@ export class TurnLifecycle {
           routineDelivery = this.#mailbox.routineDeliveryOfTurns(agentId, running.continues, laneTaskId)?.delivery.id;
       }
       const requestTurns = turnIdsOfRequest(turnId, deliveries);
-      const mayContinueAlone =
+      const mayContinueTurn =
         outcome === "completed" &&
         !userDeclined &&
         reportedFailure === undefined &&
         running !== undefined &&
         !silentUpdate &&
         !channelTurn &&
-        !routineRun &&
         !this.#onlyWelcomed(snapshot, turnId, deliveries, trace) &&
         (!taskTurn || laneTaskId !== null) &&
         !this.#mailbox.awaitsTeammate(agentId, laneTaskId, requestTurns) &&
@@ -5329,6 +5344,18 @@ export class TurnLifecycle {
         !this.#hooks.briefedTaskWorks(agentId, laneTaskId, requestTurns) &&
         !this.#hooks.workflowRunWorks(agentId, laneTaskId, requestTurns) &&
         !this.#onlyRepliesToWaitedRequest(agentId, deliveries);
+      const mayContinueAlone = mayContinueTurn && !routineRun;
+      const mayContinueRoutineRun =
+        mayContinueTurn &&
+        routineRun &&
+        !transientRoutine &&
+        !quiet &&
+        !markerAnswer &&
+        latestAssistant !== undefined &&
+        !taskStarted &&
+        running.startedBackgroundWork !== true &&
+        this.#mayContinueRoutineRun(agentId, laneTaskId, turnId, deliveries) &&
+        !(yield* this.#waitsOnOwnSubagent(agentId, threadId, running));
       const planMode: FinishCheckMode = mayContinueAlone
         ? this.#planContinues(agentId, laneTaskId, turnId, deliveries, judgedAnswer)
         : "no";
@@ -5388,8 +5415,16 @@ export class TurnLifecycle {
           : continueMode;
       const canCheckFinish = this.#hooks.checkFinish !== undefined && this.#hooks.skipsFinishCheck?.(agentId) !== true;
       const eventWaitOpen = this.#hooks.waitOpenInChat(agentId, laneTaskId);
-      const proposed =
-        continueMode === "no" || (continueMode === "only" && finishCheck === "no")
+      const proposed = mayContinueRoutineRun
+        ? this.#planContinuation.considerRoutineRun({
+            agentId,
+            taskId: laneTaskId,
+            deliveryIds: deliveries.map(({ delivery }) => delivery.id),
+            plan: turnPlan,
+            answer: latestAssistant.text,
+            worked: toolSteps.length > 0,
+          })
+        : continueMode === "no" || (continueMode === "only" && finishCheck === "no")
           ? null
           : this.#planContinuation.consider({
               agentId,
@@ -5741,12 +5776,14 @@ export class TurnLifecycle {
       this.#dropSkippedWelcomeReply(snapshot.messages, turnId);
       this.#skippedWelcomes.delete(turnId);
       let reportedTo: string | null = null;
-      if (reportsRoutineRun && routineDelivery) {
-        const answer =
-          latestAssistant ??
-          snapshot.messages.findLast(
-            (message) => message.turnId === turnId && message.author === "assistant" && message.attachments?.length,
-          );
+      if (routineDelivery && !continuation && outcome !== "interrupted") {
+        const ownAnswer = reportsRoutineRun
+          ? (latestAssistant ??
+            snapshot.messages.findLast(
+              (message) => message.turnId === turnId && message.author === "assistant" && message.attachments?.length,
+            ))
+          : undefined;
+        const answer = ownAnswer ?? (routineRun ? answerBeforeContinuation(snapshot.messages, deliveries) : undefined);
         if (answer) reportedTo = yield* this.#hooks.routineAnswered(agentId, routineDelivery, answer, snapshot);
       }
       this.#conversation.emitConversation(snapshot, "turn.completed", { turnId, status: outcome });
@@ -7068,6 +7105,16 @@ function turnIdsOfRequest(turnId: string, deliveries: readonly DeliveryContext[]
       ...(planContinuation?.turnIds ?? []),
     ]),
   ]);
+}
+
+function answerBeforeContinuation(
+  messages: ConversationMessage[],
+  deliveries: readonly DeliveryContext[],
+): ConversationMessage | undefined {
+  return deliveries
+    .flatMap(({ planContinuation }) => planContinuation?.turnIds ?? [])
+    .map((id) => latestTurnAnswer(messages, id))
+    .findLast((message) => message !== undefined && !isNoUpdateAnswer(message.text));
 }
 
 function routineRunTurn(deliveries: readonly DeliveryContext[]): boolean {
