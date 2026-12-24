@@ -2,7 +2,9 @@ import type {
   AgentApproval,
   AgentContextState,
   AgentEvent,
+  AgentFailedModel,
   AgentModelChoice,
+  AgentRuntimeWorkItem,
   AgentWaitsSnapshot,
   CreditsHold,
   CreditsHoldAction,
@@ -71,6 +73,10 @@ const Turns = createSimpleContext({
     const [backgroundWork, setBackgroundWork] = createSignal<Record<string, number>>({});
     const [usageLimitedModels, setUsageLimitedModels] = createSignal<AgentModelChoice[]>([]);
     const [failedModels, setFailedModels] = createSignal<AgentModelChoice[]>([]);
+    const [agentFailedModels, setAgentFailedModels] = createSignal<AgentFailedModel[]>([]);
+    const [agentsWithPoolRoom, setAgentsWithPoolRoom] = createSignal<string[]>([]);
+    const [workingAgentIds, setWorkingAgentIds] = createSignal<string[]>([]);
+    const [workElsewhere, setWorkElsewhere] = createSignal<AgentRuntimeWorkItem[]>([]);
     const [waitedUsageLimits, setWaitedUsageLimits] = createSignal<Record<string, number | null>>({});
     const [queues, setQueues] = createSignal<Record<string, QueueSnapshot>>(seed?.queues ?? {});
     const [waits, setWaits] = createSignal<Record<string, AgentWaitsSnapshot>>({});
@@ -91,6 +97,7 @@ const Turns = createSimpleContext({
     const [approvals, setApprovals] = createSignal<AgentApproval[]>(
       Object.values(seed?.pendingApprovals ?? {}).filter((approval) => approval !== undefined),
     );
+    const [approvalsComplete, setApprovalsComplete] = createSignal(false);
     const pendingApprovals = createMemo(() =>
       Object.fromEntries(approvals().map((approval) => [approval.agentId, approval] as const)),
     );
@@ -635,6 +642,15 @@ const Turns = createSimpleContext({
         });
     }
 
+    function stopBackgroundWork() {
+      const agent = activeAgent();
+      if (!agent) return;
+      const serverId = activeServerId();
+      void turnsPort()
+        .agent.stopBackgroundWork(agent.id)
+        .catch((error) => appendUiError(agent.id, error, currentText().t("app.errorStatus.stop"), serverId));
+    }
+
     const activeQueue = createMemo(() => {
       const agent = activeAgent();
       return agent ? queues()[agent.id] : undefined;
@@ -676,6 +692,14 @@ const Turns = createSimpleContext({
       setUsageLimitedModels,
       failedModels,
       setFailedModels,
+      agentFailedModels,
+      setAgentFailedModels,
+      agentsWithPoolRoom,
+      setAgentsWithPoolRoom,
+      workingAgentIds,
+      setWorkingAgentIds,
+      workElsewhere,
+      setWorkElsewhere,
       waitedUsageLimits,
       setWaitedUsageLimits,
       queues,
@@ -691,6 +715,8 @@ const Turns = createSimpleContext({
       setSubmittedPromptRequests,
       approvals,
       setApprovals,
+      approvalsComplete,
+      setApprovalsComplete,
       pendingApprovals,
       approvalOfThread,
       forgetApproval,
@@ -718,6 +744,7 @@ const Turns = createSimpleContext({
       updateQueuedMessage,
       reorderQueue,
       stopActiveTurn,
+      stopBackgroundWork,
       stoppableSubagentTurn,
     };
   },
