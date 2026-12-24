@@ -133,6 +133,7 @@ export interface ThreadStartParams {
   effort?: string;
   runtimeWorkspaceRoots?: string[];
   dynamicTools?: readonly object[];
+  computerUse?: boolean;
   developerInstructions?: string;
   memoryContext?: MemoryContext;
 }

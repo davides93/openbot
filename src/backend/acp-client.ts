@@ -2923,7 +2923,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
               relayedServers = { own: ownMcpServerNames, byName: relayed.byName };
             }
             given = this.#withMcpReconnects(given, usable, ownMcpServerNames);
-            if (!sessionTransport || this.#sessionProcesses) given = this.#holdDirectoryMcpServers(cwd, agentId, given);
+            if (!this.#handsOffComputerUse(usable, handoff.servers))
+              given = this.#holdDirectoryMcpServers(cwd, agentId, given);
             let mcpServers = refusedBefore ? [] : [...given, ...mcp.servers];
             const trustFolder = this.#flavor.trustFolder;
             if (trustFolder) {

@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import { AGENT_PROVIDERS } from "@openbot/contracts/agent-providers";
-import type { AgentProviderId, McpServerConfig } from "@openbot/contracts/ipc";
+import {
+  type AgentProviderId,
+  COMPUTER_USE_MCP_SERVER_ID,
+  COMPUTER_USE_MCP_SERVER_NAME,
+  type McpServerConfig,
+} from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { isMissingProviderSessionError } from "../src/backend/agent/thread-items";
 import type { AgentClient } from "../src/backend/agent-client";
@@ -453,7 +458,7 @@ interface BusyFolderResult {
   ownCall: string;
   subagentCall: string;
   processes: number;
-  holdsRemovedApp: { before: boolean; after: boolean };
+  restartsFor: { nothing: boolean; stoppedComputerUse: boolean; removedApp: boolean };
 }
 
 interface McpServersResult {
@@ -626,7 +631,13 @@ async function busyFolderCalls(version: string, processes: number): Promise<Busy
     url: "https://app.example/mcp",
     headers: [],
   };
-  let apps = [app];
+  const computerUse: McpServerConfig = {
+    ...app,
+    id: COMPUTER_USE_MCP_SERVER_ID,
+    name: COMPUTER_USE_MCP_SERVER_NAME,
+    url: "https://computer.example/mcp",
+  };
+  let apps = [app, computerUse];
   const client = requireProviderDriver("opencode").createClient({ executable, version, source: "managed" }, 20_000, {
     ...NO_PROVIDER_CREDENTIALS,
     mcpServers: () => apps,
@@ -640,7 +651,7 @@ async function busyFolderCalls(version: string, processes: number): Promise<Busy
   client.start();
   const whoami = { type: "function", name: "whoami", inputSchema: { type: "object", properties: {} } };
   const dynamicTools = [{ type: "namespace", name: "openbot", tools: [whoami] }];
-  const params = { cwd: join(root, "workspace"), model: "opencode/fake-model", dynamicTools };
+  const params = { cwd: join(root, "workspace"), model: "opencode/fake-model", dynamicTools, computerUse: false };
   const calling = await startThread(client, params);
   const busy = await startThread(client, params);
   const held = runTurn(client, busy, { text: "hold" });
@@ -649,14 +660,21 @@ async function busyFolderCalls(version: string, processes: number): Promise<Busy
     const { reply } = await runTurn(client, calling, { text });
     return reply.includes(`caller=${calling};`) ? "calling chat" : reply;
   };
-  const holdsRemovedApp = { before: client.holdsRetiredMcpServers?.() === true, after: false };
-  apps = [];
-  holdsRemovedApp.after = client.holdsRetiredMcpServers?.() === true;
+  await startThread(client, { ...params, computerUse: true });
+  const restartsWith = (left: McpServerConfig[]) => {
+    apps = left;
+    return client.holdsRetiredMcpServers?.() === true;
+  };
+  const restartsFor = {
+    nothing: restartsWith([app, computerUse]),
+    stoppedComputerUse: restartsWith([app]),
+    removedApp: restartsWith([]),
+  };
   const result = {
     ownCall: await caller("call"),
     subagentCall: await caller("call from a subagent"),
     processes: new Set([calling, busy].map((id) => id.split("_")[1])).size,
-    holdsRemovedApp,
+    restartsFor,
   };
   await runCauseEffect(client.request("turn/interrupt", { threadId: busy }, (value) => value));
   await held;
@@ -666,9 +684,9 @@ async function busyFolderCalls(version: string, processes: number): Promise<Busy
       ownCall: "calling chat",
       subagentCall: "calling chat",
       processes,
-      holdsRemovedApp: { before: false, after: true },
+      restartsFor: { nothing: false, stoppedComputerUse: false, removedApp: true },
     },
-    `opencode ${version}: a call goes to the chat that made it, and an open chat reports an app that was removed.`,
+    `opencode ${version}: a call goes to the chat that made it, and only a removed app restarts the provider.`,
   );
   return result;
 }

@@ -1197,11 +1197,11 @@ refused then (#28861). `sessionProcessesBefore: "2.0.0"` gives each chat of Open
 process and its own bridge token, as for Hermes. On Linux with 1.19.6, one more open chat then used
 about 275 MB instead of 20 MB, and opened, or opened again after an idle release, in about 3 s instead
 of 0.3 s. An idle chat closes with its process, so the cost follows the busy chats. These chats stay
-in the `holdsRetiredMcpServers` record. OpenCode gives a server 30 s to connect, then continues
-without it and does not connect again while the settings stay the same (#10749). When the bridge did
-not list its tools within that time after the session request, OpenBot gives the directory a new token
-and resumes the session once. The earlier tokens stay valid until the last session of the directory
-closes.
+in the `holdsRetiredMcpServers` record, except a chat with Computer Use. OpenCode gives a server 30 s
+to connect, then continues without it and does not connect again while the settings stay the same
+(#10749). When the bridge did not list its tools within that time after the session request, OpenBot
+gives the directory a new token and resumes the session once. The earlier tokens stay valid until the
+last session of the directory closes.
 
 OpenCode opens the remote MCP connections of one URL one at a time, across all folders of its process.
 Its headers do not count, so 21 mailboxes at one URL in 5 agents make one line of 105 connections, and
