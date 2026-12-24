@@ -1289,7 +1289,7 @@ export class DrainScheduler {
         this.#mailboxSync.emitQueue(agent.id);
         return;
       }
-      const providerRunning = this.#providers.agentClientRunning(agent);
+      const runningClient = this.#providers.runningAgentClient(agent);
       const providerStartedAt = Date.now();
       const otherWorkRuns = () => this.#otherLaneRuns(lane) || !this.#compaction.mayDrain(agent.id);
       const client = yield* this.#providers.ensureAgentClient(agent, otherWorkRuns).pipe(
@@ -1302,7 +1302,7 @@ export class DrainScheduler {
       );
       const deliveryStart: DeliveryStart = {
         pickedAt,
-        providerStartMs: providerRunning ? null : Date.now() - providerStartedAt,
+        providerStartMs: client === runningClient ? null : Date.now() - providerStartedAt,
         session: null,
       };
       this.#hooks.deliveriesStarting(

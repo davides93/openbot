@@ -159,6 +159,8 @@ interface ClientEvents {
   diagnostic: [message: string, origin?: DiagnosticOrigin];
 }
 
+let signedInEmail: string | null = "claude@example.com";
+
 class ClaudeStandIn extends EventEmitter<ClientEvents> implements AgentClient {
   readonly provider = "claude";
   readonly contextCompaction = "native";
@@ -235,7 +237,7 @@ class ClaudeStandIn extends EventEmitter<ClientEvents> implements AgentClient {
           decoder({
             account: existsSync(flag("signed-out", this.#accountName))
               ? null
-              : { type: "claude", email: "claude@example.com" },
+              : { type: "claude", email: signedInEmail },
           }),
         );
       case "account/rateLimits/read":
@@ -472,6 +474,7 @@ async function ownProcessSteps(accountId: string) {
   const sharedProcess = () => claudeClients.find((client) => client.accountName === "default" && client.running);
 
   const crashed = await heldTask("crash");
+  signedInEmail = null;
   sharedProcess()?.crash();
   await waitFor("the shared Claude to come back", () => sharedProcess() && claudeAccount("default"));
   await waitFor("Claude to be ready", () => {

@@ -404,6 +404,8 @@ interface OwnProcess {
   readonly withholdsGitHub?: true;
 }
 
+type SharedProcessChange = "settings" | "sign-in" | "process";
+
 interface OwnProcessKeys {
   readonly process: string;
   readonly settings: string;
@@ -500,6 +502,7 @@ export class ProviderRuntime implements ProviderPort {
   readonly #gitHubWithheld = new Map<string, boolean>();
   readonly #activations = new Map<AgentProvider, number>();
   readonly #settingsChanges = new Map<AgentProvider, number>();
+  readonly #signInChanges = new Map<AgentProvider, number>();
   readonly #exitedWithSameSettings = new Set<AgentProvider>();
   readonly #usageLimitRefreshes = new WeakSet<AgentClient>();
   readonly #mcpHandoff: McpHandoffLog;
@@ -3622,9 +3625,10 @@ export class ProviderRuntime implements ProviderPort {
     return client.replaceForNextTurn?.(this.#conversation.clientThreads(client)) ?? Effect.succeed(false);
   }
 
-  #countActivation(provider: AgentProvider, keepsSettings = false): void {
+  #countActivation(provider: AgentProvider, change: SharedProcessChange = "settings"): void {
     this.#activations.set(provider, (this.#activations.get(provider) ?? 0) + 1);
-    if (!keepsSettings) this.#settingsChanges.set(provider, (this.#settingsChanges.get(provider) ?? 0) + 1);
+    if (change === "settings") this.#settingsChanges.set(provider, (this.#settingsChanges.get(provider) ?? 0) + 1);
+    if (change === "sign-in") this.#signInChanges.set(provider, (this.#signInChanges.get(provider) ?? 0) + 1);
     this.#exitedWithSameSettings.delete(provider);
     this.#providerAccounts?.providerRestarted(provider);
   }
@@ -3675,6 +3679,7 @@ export class ProviderRuntime implements ProviderPort {
       process: JSON.stringify([cli?.executable ?? null, cli?.version ?? null, this.#activations.get(provider) ?? 0]),
       settings: JSON.stringify([
         this.#settingsChanges.get(provider) ?? 0,
+        own.account ? null : (this.#signInChanges.get(provider) ?? 0),
         own.confinement?.writableRoots ?? null,
         own.confinement?.excludedFolders ?? null,
         own.account?.id ?? null,
@@ -4407,7 +4412,7 @@ export class ProviderRuntime implements ProviderPort {
         const previousActivatedAt = this.#activatedAt.get(provider);
         const wasReleased = this.#released.delete(provider);
         if (!wasReleased && previousClient !== client && !options.keepsAgentProcesses)
-          this.#countActivation(provider, options.keepsSettings === true && sameAccount(previousAccount, account));
+          this.#countActivation(provider, options.keepsSettings ? signInChange(previousAccount, account) : "settings");
         this.#clients.set(provider, client);
         this.#compactionModes.set(provider, client.contextCompaction ?? "unsupported");
         if (previousClient !== client) this.#activatedAt.set(provider, Date.now());
@@ -5049,7 +5054,9 @@ export class ProviderRuntime implements ProviderPort {
           if (!this.#released.has(provider))
             this.#countActivation(
               provider,
-              this.#exitedWithSameSettings.has(provider) && sameAccount(this.#accounts.get(provider), authenticated),
+              this.#exitedWithSameSettings.has(provider)
+                ? signInChange(this.#accounts.get(provider), authenticated)
+                : "settings",
             );
           this.#cli.set(provider, resolvedCli);
           this.#clients.set(provider, candidate);
@@ -5118,6 +5125,7 @@ export class ProviderRuntime implements ProviderPort {
                         { cause: error },
                       )
                     : error;
+              if (failed instanceof ProviderSignInError) this.#exitedWithSameSettings.delete(provider);
               const message = this.#redactMcp(failed instanceof Error ? failed.message : String(failed));
               const failure = providerFailureStatus(provider, failed, cli?.version);
               this.#setStatus({
@@ -6334,8 +6342,13 @@ function linkSignIn(
   };
 }
 
-function sameAccount(previous: AccountReadResult["account"] | undefined, next: AccountReadResult["account"]): boolean {
-  return previous && next ? !accountChanged(previous, next) : !previous && !next;
+function signInChange(
+  previous: AccountReadResult["account"] | undefined,
+  next: AccountReadResult["account"],
+): SharedProcessChange {
+  if (!previous || !next) return previous || next ? "sign-in" : "process";
+  const identified = Boolean(next.email || next.organization);
+  return identified && !accountChanged(previous, next) ? "process" : "sign-in";
 }
 
 function accountChanged(

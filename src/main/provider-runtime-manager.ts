@@ -1873,7 +1873,8 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
       const entries = yield* runtimeIO(async () => await readdir(targetRoot, { withFileTypes: true }).catch(() => []));
       const paths = entries
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-        .map((entry) => join(targetRoot, entry.name));
+        .map((entry) => join(targetRoot, entry.name))
+        .filter((path) => !this.#runsFrom(path));
       const kept = yield* Effect.forEach(paths, (path) => this.#stampedBySiblingEffect(path), {
         concurrency: "unbounded",
       });
