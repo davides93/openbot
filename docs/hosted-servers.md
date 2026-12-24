@@ -619,7 +619,9 @@ install `optional-packages.txt`. A failed install logs a line and the start cont
 writes `/run/openbot-package-repair.failed` before the install and removes it only after a success.
 While that file is less than 60 minutes old, `trigger` does not try again, so a package that apt
 cannot install, or an apt that systemd stopped at the time limit, does not block each restart. A
-reboot tries again. Because `apt-get update` and the install can take minutes, `openbot.service` has
+reboot tries again. While boat restores the disk, `trigger` does not check the packages, so a resume
+stays fast; a server that cannot start without the package gets it at its first start after the
+restore. Because `apt-get update` and the install can take minutes, `openbot.service` has
 `TimeoutStartSec=15min`.
 
 The Linux build contains `scripts/hosting/` (without the TypeScript files) in `resources/hosting`.
@@ -799,7 +801,7 @@ daemon). `openbot-hosted-keyring` (root) prevents this:
   current files pass, the guard changes nothing. It never stops the start of OpenBot
   (`ExecStartPre=-+`).
 - `start` waits 15 s at most for an hourly check that runs. Then it changes nothing, so the start
-  stays in the 90 s start time-out of `openbot.service`.
+  stays in the start time-out of `openbot.service`.
 - `move-from-boat.sh export` runs `start` after it stops OpenBot, so the archive has the restored
   keyring, not a damaged one. When a keyring file is missing, `export` continues only when the copy
   exists, and it archives only when the guard restored the file.
